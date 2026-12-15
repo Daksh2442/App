@@ -8,7 +8,7 @@ import {
   GoogleAuthProvider, sendPasswordResetEmail, updateProfile, onAuthStateChanged,
   signOut, RecaptchaVerifier, signInWithPhoneNumber
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
-import { getFirestore, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const loginScreen = document.getElementById('loginScreen');
@@ -18,6 +18,9 @@ const usernameInput = document.getElementById('username');
 const passcodeInput = document.getElementById('passcode');
 const displayNameInput = document.getElementById('displayNameInput');
 const nameFieldWrap = document.getElementById('nameFieldWrap');
+const handleInput = document.getElementById('handleInput');
+const handleFieldWrap = document.getElementById('handleFieldWrap');
+const usernameLabel = document.getElementById('usernameLabel');
 const confirmFieldWrap = document.getElementById('confirmFieldWrap');
 const confirmPasscode = document.getElementById('confirmPasscode');
 const phoneAuthPanel = document.getElementById('phoneAuthPanel');
@@ -53,10 +56,16 @@ const settingsMessage = document.getElementById('settingsMessage');
 const profilePreview = document.getElementById('profilePreview');
 const profileFile = document.getElementById('profileFile');
 const settingsPhotoUrl = document.getElementById('settingsPhotoUrl');
+const settingsUsernameInput = document.getElementById('settingsUsername');
+const usernamePromptModal = document.getElementById('usernamePromptModal');
+const promptHandleInput = document.getElementById('promptHandleInput');
+const usernamePromptMsg = document.getElementById('usernamePromptMsg');
 let authMode = 'login';
 let auth;
 let db;
 let currentUser = null;
+let currentUsername = '';
+let pendingSignupUsername = '';
 let uploadedPhotoDataUrl = '';
 let recaptchaVerifier = null;
 let phoneConfirmation = null;
@@ -85,9 +94,51 @@ function setMessage(message, target = authMessage, good = false) {
 function initials(nameOrEmail) {
   return (nameOrEmail || 'D').split(/[\s@._-]+/).filter(Boolean).map(p => p[0]).join('').slice(0,2).toUpperCase() || 'D';
 }
+function normalizeHandle(raw) {
+  return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+}
+function suggestHandle(user) {
+  const seed = (user?.displayName || user?.email?.split('@')[0] || 'daksh').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  const base = seed.length >= 3 ? seed.slice(0, 18) : `user_${seed || 'daksh'}`;
+  const tail = String(user?.uid || '').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(-4);
+  return (base + (tail ? `_${tail}` : '')).slice(0, 22);
+}
+async function syncConnectSSO(user, explicitHandle = '') {
+  if (!user) return null;
+  const un = normalizeHandle(explicitHandle || currentUsername || user.username || '');
+  const payload = {
+    username: un,
+    displayName: user.displayName || user.email?.split('@')[0] || 'Daksh Member',
+    email: user.email || '',
+    uid: user.uid || '',
+    isGuest: !!user.isGuest
+  };
+  try {
+    if (!user.isGuest && typeof user.getIdToken === 'function') {
+      payload.idToken = await user.getIdToken();
+    }
+    if (!payload.idToken && !(payload.isGuest && payload.uid)) return null;
+    const res = await fetch('/connect/api/auth/sso', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.user?.username) {
+        currentUsername = data.user.username;
+        if (user.uid) localStorage.setItem(`daksh_username_${user.uid}`, currentUsername);
+        if (settingsUsernameInput) settingsUsernameInput.value = currentUsername;
+        menuUser.textContent = `@${currentUsername}${user.email ? ' · ' + user.email : ''}`;
+      }
+      return data.user || null;
+    }
+  } catch (e) {}
+  return null;
+}
 async function saveUserProfile(user, extra = {}) {
-  if (!db || !user) return;
-  await setDoc(doc(db, 'users', user.uid), {
+  if (!db || !user || user.isGuest) return;
+  const data = {
     uid: user.uid,
     displayName: user.displayName || '',
     email: user.email || '',
@@ -96,24 +147,69 @@ async function saveUserProfile(user, extra = {}) {
     providers: (user.providerData || []).map(p => p.providerId),
     updatedAt: serverTimestamp(),
     ...extra
-  }, { merge: true });
+  };
+  if (currentUsername) data.username = currentUsername;
+  await setDoc(doc(db, 'users', user.uid), data, { merge: true });
+}
+async function hydrateUsername(user) {
+  if (!user) return;
+  let found = normalizeHandle(pendingSignupUsername || user.username || localStorage.getItem(`daksh_username_${user.uid}`) || '');
+  pendingSignupUsername = '';
+  if (!found && db && !user.isGuest) {
+    try {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if (snap.exists() && snap.data()?.username) {
+        found = normalizeHandle(snap.data().username);
+      }
+    } catch (e) {}
+  }
+  if (found) {
+    currentUsername = found;
+    localStorage.setItem(`daksh_username_${user.uid}`, found);
+    if (settingsUsernameInput) settingsUsernameInput.value = found;
+    menuUser.textContent = `@${found}${user.email ? ' · ' + user.email : ''}`;
+    saveUserProfile(user, { username: found }).catch(() => {});
+    await syncConnectSSO(user, found);
+  } else if (user.isGuest) {
+    const guestHandle = suggestHandle(user);
+    currentUsername = guestHandle;
+    localStorage.setItem(`daksh_username_${user.uid}`, guestHandle);
+    await syncConnectSSO(user, guestHandle);
+  } else {
+    const synced = await syncConnectSSO(user, '');
+    if (synced?.username) {
+      currentUsername = synced.username;
+      localStorage.setItem(`daksh_username_${user.uid}`, currentUsername);
+      saveUserProfile(user, { username: currentUsername }).catch(() => {});
+    } else if (usernamePromptModal && promptHandleInput && !localStorage.getItem(`daksh_username_prompted_${user.uid}`)) {
+      promptHandleInput.value = suggestHandle(user);
+      usernamePromptMsg.textContent = '';
+      usernamePromptModal.classList.remove('hidden');
+    }
+  }
 }
 function renderUser(user) {
   if (!user) return;
   currentUser = user;
-  saveUserProfile(user).catch(err => console.error('Could not save Firestore profile:', err));
+  if (!user.isGuest) {
+    saveUserProfile(user).catch(err => console.error('Could not save Firestore profile:', err));
+  }
   const name = user.displayName || user.email?.split('@')[0] || 'Daksh';
   accountName.textContent = name;
   avatarLetters.textContent = initials(name);
-  menuUser.textContent = user.email || 'Signed in';
+  const storedUn = normalizeHandle(pendingSignupUsername || user.username || localStorage.getItem(`daksh_username_${user.uid}`) || '');
+  if (storedUn) currentUsername = storedUn;
+  menuUser.textContent = currentUsername ? `@${currentUsername} · ${user.email || 'Signed in'}` : (user.email || 'Signed in');
   const photo = user.photoURL || 'daksh-logo.png';
   profilePreview.src = photo;
   settingsName.value = user.displayName || '';
+  if (settingsUsernameInput) settingsUsernameInput.value = currentUsername || '';
   settingsEmail.textContent = user.email || 'Google account';
   settingsPhotoUrl.value = user.photoURL || '';
   loginScreen.classList.add('hidden');
   homeScreen.classList.remove('hidden');
   syncUserToChat(user);
+  hydrateUsername(user).catch(() => {});
 }
 function setAuthMode(mode) {
   authMode = mode;
@@ -132,6 +228,11 @@ function setAuthMode(mode) {
   document.querySelector('.auth-divider').classList.toggle('hidden', phoneMode);
   nameFieldWrap.classList.toggle('hidden', !creating);
   displayNameInput.required = creating;
+  if (handleFieldWrap) handleFieldWrap.classList.toggle('hidden', !creating);
+  if (handleInput) handleInput.required = creating;
+  if (usernameLabel) usernameLabel.textContent = creating ? 'Email address' : 'Email or @username';
+  usernameInput.type = creating ? 'email' : 'text';
+  usernameInput.placeholder = creating ? 'you@example.com' : 'you@example.com or @username';
   confirmFieldWrap.classList.toggle('hidden', !creating);
   confirmPasscode.required = creating;
   passcodeInput.autocomplete = creating ? 'new-password' : 'current-password';
@@ -153,27 +254,55 @@ try {
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!auth) return setMessage('Firebase setup required. Follow SETUP-FIREBASE.txt.');
-  const email = usernameInput.value.trim().toLowerCase();
+  const rawIdent = usernameInput.value.trim().toLowerCase();
   const password = passcodeInput.value;
   try {
     await setPersistence(auth, rememberSession.checked ? browserLocalPersistence : browserSessionPersistence);
     if (authMode === 'create') {
+      const handle = normalizeHandle(handleInput ? handleInput.value : '');
+      if (!/^[a-z0-9_]{3,22}$/.test(handle)) {
+        return setMessage('Choose a username (3–22 characters: lowercase letters, numbers, or underscores).');
+      }
       if (password !== confirmPasscode.value) return setMessage('The passwords do not match.');
       if (password.length < 6) return setMessage('Use a password with at least 6 characters.');
-      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      try {
+        const chk = await fetch(`/connect/api/auth/check-username?username=${encodeURIComponent(handle)}`);
+        if (chk.ok) {
+          const chkData = await chk.json();
+          if (chkData.available === false) {
+            return setMessage(chkData.reason || 'That username is already taken. Choose another one.');
+          }
+        }
+      } catch (e) {}
+      pendingSignupUsername = handle;
+      const credential = await createUserWithEmailAndPassword(auth, rawIdent, password);
       const displayName = displayNameInput.value.trim();
       if (displayName) await updateProfile(credential.user, { displayName });
+      localStorage.setItem(`daksh_username_${credential.user.uid}`, handle);
+      currentUsername = handle;
+      await saveUserProfile(credential.user, { username: handle }).catch(() => {});
+      await syncConnectSSO(credential.user, handle);
       renderUser(auth.currentUser);
       loginForm.reset();
       rememberSession.checked = true;
     } else {
-      await signInWithEmailAndPassword(auth, email, password);
+      let loginEmail = rawIdent;
+      if (!loginEmail.includes('@') || loginEmail.startsWith('@')) {
+        const res = await fetch(`/connect/api/auth/resolve?identifier=${encodeURIComponent(rawIdent)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.email) {
+          return setMessage(data.detail || 'Username not found. Enter your email address to log in.');
+        }
+        loginEmail = data.email;
+      }
+      await signInWithEmailAndPassword(auth, loginEmail, password);
       renderUser(auth.currentUser);
       loginForm.reset();
       rememberSession.checked = true;
     }
     setMessage('');
   } catch (error) {
+    pendingSignupUsername = '';
     setMessage(showAuthError(error));
   }
 });
@@ -287,6 +416,9 @@ document.getElementById('logoutButton').addEventListener('click', async () => {
   accountMenu.classList.add('hidden');
   modal.classList.add('hidden');
   settingsModal.classList.add('hidden');
+  currentUser = null;
+  currentUsername = '';
+  localStorage.removeItem('daksh_auth_session');
   if (auth) { try { await signOut(auth); } catch (e) { setMessage(showAuthError(e)); } }
 });
 
@@ -323,8 +455,11 @@ document.getElementById('settingsForm').addEventListener('submit', async event =
   event.preventDefault();
   if (!currentUser) return;
   const displayName = document.getElementById('settingsName').value.trim();
+  const newHandle = normalizeHandle(settingsUsernameInput ? settingsUsernameInput.value : currentUsername);
   const photoURL = settingsPhotoUrl.value.trim();
-  // A locally selected image is preview-only without Firebase Storage. Persist URL/name via Auth profile.
+  if (newHandle && !/^[a-z0-9_]{3,22}$/.test(newHandle)) {
+    return setMessage('Username must be 3–22 characters (a-z, 0-9, _).', settingsMessage);
+  }
   const profile = { displayName: displayName || null };
   if (photoURL) profile.photoURL = photoURL;
   else if (uploadedPhotoDataUrl) {
@@ -332,14 +467,60 @@ document.getElementById('settingsForm').addEventListener('submit', async event =
     return;
   }
   try {
-    await updateProfile(currentUser, profile);
-    await saveUserProfile(currentUser);
+    if (newHandle && newHandle !== currentUsername) {
+      const chk = await fetch(`/connect/api/auth/check-username?username=${encodeURIComponent(newHandle)}&uid=${encodeURIComponent(currentUser.uid || '')}`);
+      if (chk.ok) {
+        const chkData = await chk.json();
+        if (chkData.available === false) {
+          return setMessage(chkData.reason || 'That username is already taken.', settingsMessage);
+        }
+      }
+      currentUsername = newHandle;
+      localStorage.setItem(`daksh_username_${currentUser.uid}`, newHandle);
+    }
+    if (!currentUser.isGuest) {
+      await updateProfile(currentUser, profile);
+      await saveUserProfile(currentUser, currentUsername ? { username: currentUsername } : {});
+    } else {
+      currentUser.displayName = displayName || currentUser.displayName;
+    }
+    await syncConnectSSO(currentUser, currentUsername);
     renderUser(currentUser);
-    setMessage('Account profile updated.', settingsMessage, true);
+    setMessage('Account profile updated across the whole app.', settingsMessage, true);
   } catch (error) {
     setMessage(showAuthError(error), settingsMessage);
   }
 });
+
+const usernamePromptForm = document.getElementById('usernamePromptForm');
+if (usernamePromptForm) {
+  usernamePromptForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!currentUser) return;
+    const handle = normalizeHandle(promptHandleInput.value);
+    if (!/^[a-z0-9_]{3,22}$/.test(handle)) {
+      return setMessage('Username must be 3–22 characters (a-z, 0-9, _).', usernamePromptMsg);
+    }
+    try {
+      const chk = await fetch(`/connect/api/auth/check-username?username=${encodeURIComponent(handle)}&uid=${encodeURIComponent(currentUser.uid || '')}`);
+      if (chk.ok) {
+        const chkData = await chk.json();
+        if (chkData.available === false) {
+          return setMessage(chkData.reason || 'That username is already taken.', usernamePromptMsg);
+        }
+      }
+      currentUsername = handle;
+      localStorage.setItem(`daksh_username_${currentUser.uid}`, handle);
+      localStorage.setItem(`daksh_username_prompted_${currentUser.uid}`, '1');
+      await saveUserProfile(currentUser, { username: handle }).catch(() => {});
+      await syncConnectSSO(currentUser, handle);
+      usernamePromptModal.classList.add('hidden');
+      renderUser(currentUser);
+    } catch (e) {
+      setMessage('Could not save username right now.', usernamePromptMsg);
+    }
+  });
+}
 document.getElementById('changePassword').addEventListener('click', async () => {
   if (!currentUser?.email) return setMessage('No email address is available for password reset.', settingsMessage);
   try {
@@ -617,11 +798,31 @@ async function openConnectApp() {
   }
 
   const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  if (extLink) extLink.href = cleanBase;
+  let targetUrl = cleanBase;
+  try {
+    const un = normalizeHandle(currentUsername || currentUser?.username || '');
+    const nm = currentUser?.displayName || '';
+    const em = currentUser?.email || '';
+    const qp = new URLSearchParams();
+    if (currentUser && typeof currentUser.getIdToken === 'function') {
+      const idToken = await currentUser.getIdToken();
+      if (idToken) qp.set('sso_token', idToken);
+    } else if (currentUser?.isGuest && currentUser?.uid) {
+      qp.set('guest', '1');
+      qp.set('uid', currentUser.uid);
+    }
+    if (un) qp.set('username', un);
+    if (nm) qp.set('name', nm);
+    if (em) qp.set('email', em);
+    const hashStr = qp.toString();
+    if (hashStr) targetUrl = `${cleanBase}#${hashStr}`;
+  } catch (e) {}
+
+  if (extLink) extLink.href = targetUrl;
 
   if (launchedOk) {
     if (statusText) statusText.textContent = 'Connected · Live';
-    if (frame) frame.src = cleanBase;
+    if (frame) frame.src = targetUrl;
   } else {
     if (statusText) statusText.textContent = 'Server offline';
     if (frame) frame.classList.add('hidden');
@@ -684,10 +885,12 @@ function syncUserToChat(user) {
   const sessionObj = {
     id: user.uid || 'usr-active',
     name: name,
+    username: currentUsername || user.username || '',
     email: user.email || 'user@workspace.local',
     role: 'Verified Member',
     isOwner: (user.email || '').toLowerCase().includes('dakshbugalia1'),
-    photoURL: avatarUrl
+    photoURL: avatarUrl,
+    isGuest: !!user.isGuest
   };
 
   if (window.currentUser !== undefined) {
@@ -742,8 +945,10 @@ document.addEventListener('DOMContentLoaded', () => {
         renderUser({
           uid: parsed.id || 'usr-saved',
           displayName: parsed.name,
+          username: parsed.username || '',
           email: parsed.email,
-          photoURL: parsed.photoURL || ''
+          photoURL: parsed.photoURL || '',
+          isGuest: !!parsed.isGuest
         });
       }
     }

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
@@ -27,6 +28,7 @@ LEGACY_JSON_FILE = BASE_DIR / "data" / "daksh.json"
 DB_FILE = DATA_DIR / "connect.db"
 SECRET_FILE = DATA_DIR / ".connect_secret"
 COOKIE_NAME = "daksh_session"
+FIREBASE_API_KEY = os.getenv("FIREBASE_API_KEY", "AIzaSyB4ZcYnp4ZerJe3u-YqVSM2Uza5FOZ1Cos")
 MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB per file
 MAX_DB_BLOB_BYTES = 15 * 1024 * 1024  # Mirror files <= 15 MB into DB
 
@@ -103,6 +105,8 @@ class _ConnectStore:
                     id TEXT PRIMARY KEY,
                     username TEXT UNIQUE NOT NULL,
                     display_name TEXT NOT NULL,
+                    email TEXT NOT NULL DEFAULT '',
+                    firebase_uid TEXT NOT NULL DEFAULT '',
                     bio TEXT NOT NULL DEFAULT '',
                     salt TEXT NOT NULL,
                     hash TEXT NOT NULL,
@@ -184,10 +188,14 @@ class _ConnectStore:
                 CREATE INDEX IF NOT EXISTS idx_group_messages_time ON group_messages(group_id, created_at);
                 """
             )
-            # Safe migration for existing SQLite databases missing bio column
+            # Safe migration for existing SQLite databases missing bio/email/firebase_uid columns
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
             if "bio" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''")
+            if "email" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+            if "firebase_uid" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN firebase_uid TEXT NOT NULL DEFAULT ''")
 
         if self.use_pg:
             try:
@@ -199,6 +207,8 @@ class _ConnectStore:
                             id TEXT PRIMARY KEY,
                             username TEXT UNIQUE NOT NULL,
                             display_name TEXT NOT NULL,
+                            email TEXT NOT NULL DEFAULT '',
+                            firebase_uid TEXT NOT NULL DEFAULT '',
                             bio TEXT NOT NULL DEFAULT '',
                             salt TEXT NOT NULL,
                             hash TEXT NOT NULL,
@@ -208,6 +218,8 @@ class _ConnectStore:
                         """
                     )
                     pg.run("ALTER TABLE dc_users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''")
+                    pg.run("ALTER TABLE dc_users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT ''")
+                    pg.run("ALTER TABLE dc_users ADD COLUMN IF NOT EXISTS firebase_uid TEXT NOT NULL DEFAULT ''")
                     pg.run(
                         """
                         CREATE TABLE IF NOT EXISTS dc_requests (
@@ -336,6 +348,8 @@ class _ConnectStore:
                     "id": u["id"],
                     "username": u["username"],
                     "displayName": u.get("displayName") or u["username"],
+                    "email": u.get("email", ""),
+                    "firebaseUid": u.get("firebaseUid", ""),
                     "bio": u.get("bio", ""),
                     "salt": u.get("salt", ""),
                     "hash": h,
@@ -371,13 +385,15 @@ class _ConnectStore:
         with self._sqlite_conn() as conn:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO users (id, username, display_name, bio, salt, hash, show_online, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO users (id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     u["id"],
                     u["username"],
                     u["displayName"],
+                    u.get("email", ""),
+                    u.get("firebaseUid", ""),
                     u.get("bio", ""),
                     u["salt"],
                     u["hash"],
@@ -390,13 +406,15 @@ class _ConnectStore:
             try:
                 pg.run(
                     """
-                    INSERT INTO dc_users (id, username, display_name, bio, salt, hash, show_online, created_at)
-                    VALUES (:id, :un, :dn, :bio, :sa, :ha, :so, :ca)
+                    INSERT INTO dc_users (id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at)
+                    VALUES (:id, :un, :dn, :em, :fb, :bio, :sa, :ha, :so, :ca)
                     ON CONFLICT (id) DO NOTHING
                     """,
                     id=u["id"],
                     un=u["username"],
                     dn=u["displayName"],
+                    em=u.get("email", ""),
+                    fb=u.get("firebaseUid", ""),
                     bio=u.get("bio", ""),
                     sa=u["salt"],
                     ha=u["hash"],
@@ -410,13 +428,15 @@ class _ConnectStore:
         with self._sqlite_conn() as conn:
             conn.execute(
                 """
-                INSERT INTO users (id, username, display_name, bio, salt, hash, show_online, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO users (id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     u["id"],
                     u["username"],
                     u["displayName"],
+                    u.get("email", ""),
+                    u.get("firebaseUid", ""),
                     u.get("bio", ""),
                     u["salt"],
                     u["hash"],
@@ -429,12 +449,14 @@ class _ConnectStore:
             try:
                 pg.run(
                     """
-                    INSERT INTO dc_users (id, username, display_name, bio, salt, hash, show_online, created_at)
-                    VALUES (:id, :un, :dn, :bio, :sa, :ha, :so, :ca)
+                    INSERT INTO dc_users (id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at)
+                    VALUES (:id, :un, :dn, :em, :fb, :bio, :sa, :ha, :so, :ca)
                     """,
                     id=u["id"],
                     un=u["username"],
                     dn=u["displayName"],
+                    em=u.get("email", ""),
+                    fb=u.get("firebaseUid", ""),
                     bio=u.get("bio", ""),
                     sa=u["salt"],
                     ha=u["hash"],
@@ -445,20 +467,46 @@ class _ConnectStore:
                 pg.close()
         self._sync_json_mirror()
 
-    def update_user_profile(self, uid: str, display_name: str, show_online: bool, bio: str = "") -> None:
+    def update_user_profile(
+        self,
+        uid: str,
+        display_name: str,
+        show_online: bool,
+        bio: str = "",
+        username: str | None = None,
+        email: str | None = None,
+        firebase_uid: str | None = None,
+    ) -> None:
         with self._sqlite_conn() as conn:
             conn.execute(
-                "UPDATE users SET display_name = ?, show_online = ?, bio = ? WHERE id = ?",
-                (display_name, 1 if show_online else 0, bio, uid),
+                """
+                UPDATE users
+                SET display_name = ?, show_online = ?, bio = ?,
+                    username = COALESCE(?, username),
+                    email = COALESCE(?, email),
+                    firebase_uid = COALESCE(?, firebase_uid)
+                WHERE id = ?
+                """,
+                (display_name, 1 if show_online else 0, bio, username, email, firebase_uid, uid),
             )
         if self.use_pg:
             pg = self._pg_conn()
             try:
                 pg.run(
-                    "UPDATE dc_users SET display_name = :dn, show_online = :so, bio = :bio WHERE id = :id",
+                    """
+                    UPDATE dc_users
+                    SET display_name = :dn, show_online = :so, bio = :bio,
+                        username = COALESCE(:un, username),
+                        email = COALESCE(:em, email),
+                        firebase_uid = COALESCE(:fb, firebase_uid)
+                    WHERE id = :id
+                    """,
                     dn=display_name,
                     so=bool(show_online),
                     bio=bio,
+                    un=username,
+                    em=email,
+                    fb=firebase_uid,
                     id=uid,
                 )
             finally:
@@ -481,18 +529,20 @@ class _ConnectStore:
             pg = self._pg_conn()
             try:
                 rows = pg.run(
-                    "SELECT id, username, display_name, bio, salt, hash, show_online, created_at FROM dc_users ORDER BY created_at ASC"
+                    "SELECT id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at FROM dc_users ORDER BY created_at ASC"
                 )
                 return [
                     {
                         "id": r[0],
                         "username": r[1],
                         "displayName": r[2],
-                        "bio": r[3] or "",
-                        "salt": r[4],
-                        "hash": r[5],
-                        "showOnline": bool(r[6]),
-                        "createdAt": int(r[7]),
+                        "email": r[3] or "",
+                        "firebaseUid": r[4] or "",
+                        "bio": r[5] or "",
+                        "salt": r[6],
+                        "hash": r[7],
+                        "showOnline": bool(r[8]),
+                        "createdAt": int(r[9]),
                     }
                     for r in rows
                 ]
@@ -500,13 +550,15 @@ class _ConnectStore:
                 pg.close()
         with self._sqlite_conn() as conn:
             rows = conn.execute(
-                "SELECT id, username, display_name, bio, salt, hash, show_online, created_at FROM users ORDER BY created_at ASC"
+                "SELECT id, username, display_name, email, firebase_uid, bio, salt, hash, show_online, created_at FROM users ORDER BY created_at ASC"
             ).fetchall()
             return [
                 {
                     "id": r["id"],
                     "username": r["username"],
                     "displayName": r["display_name"],
+                    "email": r["email"] or "",
+                    "firebaseUid": r["firebase_uid"] or "",
                     "bio": r["bio"] or "",
                     "salt": r["salt"],
                     "hash": r["hash"],
@@ -521,6 +573,19 @@ class _ConnectStore:
 
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
         return next((u for u in self.list_users() if u["username"] == username), None)
+
+    def get_user_by_email_or_fb_uid(self, fb_uid: str = "", email: str = "") -> dict[str, Any] | None:
+        users = self.list_users()
+        if fb_uid:
+            hit = next((u for u in users if u.get("firebaseUid") == fb_uid or u["id"] == fb_uid), None)
+            if hit:
+                return hit
+        if email:
+            em = email.strip().lower()
+            hit = next((u for u in users if (u.get("email") or "").strip().lower() == em), None)
+            if hit:
+                return hit
+        return None
 
     def insert_request_if_missing(self, r: dict[str, Any]) -> None:
         with self._sqlite_conn() as conn:
@@ -1190,8 +1255,18 @@ class LoginIn(BaseModel):
 
 class SettingsIn(BaseModel):
     displayName: str | None = None
+    username: str | None = None
     bio: str | None = None
     showOnline: bool = True
+
+
+class SSOIn(BaseModel):
+    idToken: str = ""
+    username: str = ""
+    displayName: str = ""
+    email: str = ""
+    uid: str = ""
+    isGuest: bool = False
 
 
 class PasswordIn(BaseModel):
@@ -1241,6 +1316,152 @@ async def index():
     if not idx.exists():
         raise HTTPException(status_code=404, detail="Daksh Connect UI not found")
     return FileResponse(idx, media_type="text/html")
+
+
+async def _verify_firebase_id_token(id_token: str) -> dict[str, Any]:
+    if not id_token or len(id_token) < 10:
+        raise HTTPException(status_code=401, detail="Missing Firebase session token.")
+    url = f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={FIREBASE_API_KEY}"
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post(url, json={"idToken": id_token})
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid or expired Main App session token.")
+    users = resp.json().get("users") or []
+    if not users:
+        raise HTTPException(status_code=401, detail="No Firebase account found for token.")
+    return users[0]
+
+
+def _normalize_username_base(raw: str, fallback: str = "daksh_user") -> str:
+    cleaned = re.sub(r"[^a-z0-9_]", "_", raw.strip().lstrip("@").lower())
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    if len(cleaned) < 3:
+        cleaned = (cleaned + "_user") if cleaned else fallback
+    return cleaned[:22]
+
+
+def _make_unique_username(desired: str, fallback_seed: str = "", exclude_uid: str = "") -> str:
+    base = _normalize_username_base(desired or fallback_seed or "daksh_user")
+    candidate = base[:22]
+    existing = store.get_user_by_username(candidate)
+    if not existing or existing["id"] == exclude_uid:
+        return candidate
+    for idx in range(1, 9999):
+        suffix = f"_{idx}"
+        cand = f"{base[:22 - len(suffix)]}{suffix}"
+        hit = store.get_user_by_username(cand)
+        if not hit or hit["id"] == exclude_uid:
+            return cand
+    return f"user_{secrets.token_hex(4)}"
+
+
+@app.get("/api/auth/check-username")
+async def api_check_username(username: str = "", uid: str = ""):
+    clean = username.strip().lstrip("@").lower()
+    if not _username_ok(clean):
+        return {
+            "valid": False,
+            "available": False,
+            "username": clean,
+            "reason": "Username must be 3–22 characters (a-z, 0-9, _).",
+        }
+    hit = store.get_user_by_username(clean)
+    if hit and hit["id"] != uid:
+        return {
+            "valid": True,
+            "available": False,
+            "username": clean,
+            "reason": "That username is already taken.",
+        }
+    return {"valid": True, "available": True, "username": clean, "reason": ""}
+
+
+@app.get("/api/auth/resolve")
+async def api_resolve_username(identifier: str = ""):
+    raw = identifier.strip().lstrip("@").lower()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Enter your email or username.")
+    if "@" in raw:
+        return {"email": raw, "username": None}
+    u = store.get_user_by_username(raw)
+    if not u or not u.get("email"):
+        raise HTTPException(status_code=404, detail="No account email linked to that @username yet. Sign in with email once.")
+    return {"email": u["email"], "username": u["username"]}
+
+
+@app.post("/api/auth/sso")
+async def api_auth_sso(payload: SSOIn, response: Response):
+    fb_uid = ""
+    fb_email = ""
+    fb_name = ""
+
+    if payload.idToken and len(payload.idToken.strip()) >= 10:
+        fb_user = await _verify_firebase_id_token(payload.idToken.strip())
+        fb_uid = fb_user.get("localId") or ""
+        fb_email = (fb_user.get("email") or payload.email or "").strip().lower()
+        fb_name = (fb_user.get("displayName") or payload.displayName or "").strip()
+    elif payload.isGuest and payload.uid.strip():
+        fb_uid = payload.uid.strip()[:64]
+        fb_email = (payload.email or "guest@daksh.workspace").strip().lower()
+        fb_name = (payload.displayName or "Daksh Guest").strip()
+    else:
+        raise HTTPException(status_code=401, detail="Main App sign-in required.")
+
+    if not fb_uid:
+        raise HTTPException(status_code=401, detail="Invalid user identity.")
+
+    existing = store.get_user_by_email_or_fb_uid(fb_uid=fb_uid, email="" if payload.isGuest else fb_email)
+    req_un = payload.username.strip().lstrip("@").lower()
+    display_name = (payload.displayName or fb_name or (fb_email.split("@")[0] if fb_email else "Daksh Member")).strip()[:40]
+    if len(display_name) < 2:
+        display_name = "Daksh Member"
+
+    if existing:
+        new_un = None
+        if req_un and _username_ok(req_un):
+            conflict = store.get_user_by_username(req_un)
+            if not conflict or conflict["id"] == existing["id"]:
+                new_un = req_un
+        store.update_user_profile(
+            existing["id"],
+            display_name,
+            existing.get("showOnline", True) is not False,
+            existing.get("bio", ""),
+            username=new_un,
+            email=fb_email or existing.get("email", ""),
+            firebase_uid=fb_uid,
+        )
+        u = store.get_user_by_id(existing["id"]) or existing
+        is_new = False
+    else:
+        fallback_seed = (fb_email.split("@")[0] if "@" in fb_email else display_name)
+        if payload.isGuest:
+            fallback_seed = req_un or f"guest_{fb_uid[-6:]}"
+        chosen_un = _make_unique_username(req_un, fallback_seed=fallback_seed)
+        creds = _hash_password(secrets.token_urlsafe(24))
+        u = {
+            "id": fb_uid,
+            "username": chosen_un,
+            "displayName": display_name,
+            "email": fb_email,
+            "firebaseUid": fb_uid,
+            "bio": "",
+            "salt": creds["salt"],
+            "hash": creds["hash"],
+            "showOnline": True,
+            "createdAt": int(time.time() * 1000),
+        }
+        store.create_user(u)
+        is_new = True
+
+    _set_session_cookie(response, u["id"])
+    if is_new:
+        await _broadcast("members:changed")
+    else:
+        await _broadcast("members:changed")
+    pub = _public_user(u)
+    pub["messageCount"] = store.count_user_messages(u["id"])
+    return {"user": pub, "created": is_new}
 
 
 @app.get("/api/me")
@@ -1334,8 +1555,25 @@ async def api_settings(payload: SettingsIn, request: Request):
         )
     bio = (payload.bio if payload.bio is not None else u.get("bio", "")).strip()[:160]
     show_online = payload.showOnline is not False
-    store.update_user_profile(u["id"], name, show_online, bio)
+    new_un = None
+    if payload.username is not None:
+        clean_un = payload.username.strip().lstrip("@").lower()
+        if not _username_ok(clean_un):
+            return Response(
+                content=json.dumps({"error": "Username must be 3–22 characters: letters, numbers, or underscores."}),
+                status_code=400, media_type="application/json",
+            )
+        conflict = store.get_user_by_username(clean_un)
+        if conflict and conflict["id"] != u["id"]:
+            return Response(
+                content=json.dumps({"error": "That username is already taken."}),
+                status_code=409, media_type="application/json",
+            )
+        new_un = clean_un
+    store.update_user_profile(u["id"], name, show_online, bio, username=new_un)
     u["displayName"] = name
+    if new_un:
+        u["username"] = new_un
     u["bio"] = bio
     u["showOnline"] = show_online
     await _broadcast("presence", {"userId": u["id"], "online": _visible_online(u)})

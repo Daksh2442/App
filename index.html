@@ -187,8 +187,12 @@
           <label for="displayNameInput">Your name</label>
           <input id="displayNameInput" name="displayName" autocomplete="name" placeholder="Your display name" maxlength="60">
         </div>
-        <label for="username">Email address</label>
-        <input id="username" name="username" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="120">
+        <div id="handleFieldWrap" class="hidden">
+          <label for="handleInput">Username (for whole app &amp; Daksh Connect)</label>
+          <input id="handleInput" name="handle" autocomplete="username" placeholder="e.g. daksh_24" maxlength="22" pattern="[a-zA-Z0-9_@]{3,23}">
+        </div>
+        <label id="usernameLabel" for="username">Email or @username</label>
+        <input id="username" name="username" type="text" autocomplete="username" placeholder="you@example.com or @username" required maxlength="120">
         <label for="passcode">Password</label>
         <input id="passcode" name="passcode" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="6">
         <div id="confirmFieldWrap" class="hidden">
@@ -1434,12 +1438,29 @@
       <form id="settingsForm">
         <label for="settingsName">Display name</label>
         <input id="settingsName" type="text" maxlength="60" required placeholder="Your name">
+        <label for="settingsUsername">Username (whole app &amp; Daksh Connect)</label>
+        <input id="settingsUsername" type="text" maxlength="22" placeholder="your_username">
         <label for="settingsPhotoUrl">Profile picture URL (optional)</label>
         <input id="settingsPhotoUrl" type="url" placeholder="https://example.com/photo.jpg">
         <button class="primary-btn" type="submit">Save account settings <span>↗</span></button>
       </form>
       <button id="changePassword" class="secondary-btn" type="button">Send password reset email</button>
       <div id="settingsMessage" class="auth-message" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <!-- 1-Time Username Prompt for Existing/Google/Phone Accounts -->
+  <div id="usernamePromptModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="usernamePromptTitle">
+    <section class="modal-card glass settings-card" style="max-width: 400px;">
+      <div class="eyebrow">UNIFIED PROFILE</div>
+      <h2 id="usernamePromptTitle">Choose your @username</h2>
+      <p style="margin-bottom: 14px;">Pick one unique username for the whole app (Daksh Intelligence &amp; Daksh Connect).</p>
+      <form id="usernamePromptForm">
+        <label for="promptHandleInput">Username (3–22 chars: a-z, 0-9, _)</label>
+        <input id="promptHandleInput" type="text" maxlength="22" required placeholder="e.g. daksh_24">
+        <div id="usernamePromptMsg" class="auth-message" aria-live="polite"></div>
+        <button class="primary-btn" type="submit">Save username <span>↗</span></button>
+      </form>
     </section>
   </div>
 
@@ -3377,6 +3398,6 @@
 
   </script>
 
-<script type="module" src="app.js?v=20261211"></script>
+<script type="module" src="app.js?v=20261215"></script>
 </body>
 </html>

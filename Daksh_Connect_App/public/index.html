@@ -1292,7 +1292,7 @@ function renderSettingsView(ws){
     <div class="card">
       <h3 class="card-title" style="margin-bottom:12px;">⚙ Profile &amp; Appearance</h3>
       <div class="field"><label>Display Name</label><input id="setDispName" value="${esc(me.displayName)}" maxlength="40"></div>
-      <div class="field"><label>Username</label><input value="@${esc(me.username)}" disabled></div>
+      <div class="field"><label>Username</label><input id="setUsername" value="${esc(me.username)}" maxlength="22" placeholder="your_username"></div>
       <div class="field"><label>Bio / Status</label><input id="setBio" value="${esc(me.bio||'')}" maxlength="160" placeholder="Hey there! Using Daksh Connect"></div>
       <label style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;font-size:13px;">
         <span>Show Online Status</span>
@@ -1312,7 +1312,7 @@ function renderSettingsView(ws){
   </div>`;
   $('#saveSetBtn').onclick=async()=>{
     try{
-      const d=await api('/api/settings',{method:'PATCH',body:JSON.stringify({displayName:$('#setDispName').value,bio:$('#setBio').value,showOnline:$('#setOnline').checked})});
+      const d=await api('/api/settings',{method:'PATCH',body:JSON.stringify({displayName:$('#setDispName').value,username:$('#setUsername').value,bio:$('#setBio').value,showOnline:$('#setOnline').checked})});
       me=d.user;syncProfileUI();toast('Profile updated & saved permanently!');
     }catch(e){toast(e.message)}
   };
@@ -1587,10 +1587,40 @@ $('#authForm').onsubmit=async e=>{
   }catch(err){toast(err.message)}
 };
 
+async function tryMainAppSSO(){
+  const rawHash=(window.location.hash||'').replace(/^#/,'');
+  if(!rawHash)return null;
+  const params=new URLSearchParams(rawHash);
+  const idToken=params.get('sso_token')||'';
+  const isGuest=params.get('guest')==='1';
+  const uid=params.get('uid')||'';
+  if(!idToken&&!(isGuest&&uid))return null;
+  const payload={
+    idToken,
+    isGuest,
+    uid,
+    username:params.get('username')||'',
+    displayName:params.get('name')||'',
+    email:params.get('email')||''
+  };
+  try{
+    if(history&&history.replaceState)history.replaceState(null,'',window.location.pathname+window.location.search);
+    const d=await api('/api/auth/sso',{method:'POST',body:JSON.stringify(payload)});
+    return d.user||null;
+  }catch(e){
+    toast(e.message||'Auto sign-in failed');
+    return null;
+  }
+}
+
 async function start(){
-  const d=await api('/api/me');
-  if(!d.user){showAuth();return}
-  me=d.user;$('#authView').hidden=true;$('#appView').hidden=false;
+  let user=await tryMainAppSSO();
+  if(!user){
+    const d=await api('/api/me');
+    user=d.user;
+  }
+  if(!user){showAuth();return}
+  me=user;$('#authView').hidden=true;$('#appView').hidden=false;
   syncProfileUI();connect();await refreshAllData();setView('home');
 }
 start().catch(()=>{showAuth()});
