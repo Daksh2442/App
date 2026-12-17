@@ -1035,9 +1035,8 @@
           <div class="p-3 bg-[#050914] border border-slate-800 rounded-xl space-y-2">
             <label class="block text-slate-200 font-medium">AI Model Engine</label>
             <select id="setting-ai-model" class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-white focus:outline-none">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (Default · Ultra-Fast)</option>
-              <option value="gemini-1.5-flash">Gemini 1.5 Flash (Stable Workhorse)</option>
-              <option value="gemini-2.0-flash">Gemini 2.0 Flash (Experimental Preview)</option>
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash (Default · Fast)</option>
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast · Lightweight)</option>
             </select>
           </div>
 
@@ -1885,7 +1884,7 @@
 
     let appState = {
       apiKey: localStorage.getItem('GEMINI_API_KEY') || '',
-      aiModel: localStorage.getItem('AI_MODEL') || 'gemini-2.5-flash',
+      aiModel: localStorage.getItem('AI_MODEL') || 'gemini-3.8-flash',
       persona: localStorage.getItem('AI_PERSONA') || 'daksh-core',
       temperature: parseFloat(localStorage.getItem('AI_TEMP') || '0.7'),
       autoSpeak: localStorage.getItem('AUTO_SPEAK') === 'true',
@@ -2953,7 +2952,7 @@
           signal: currentAbortController.signal,
           body: JSON.stringify({
             messages: activeConv.messages.slice(0, -1),
-            model: appState.aiModel || 'gemini-2.5-flash',
+            model: appState.aiModel || 'gemini-3.8-flash',
             temperature: appState.temperature,
             fileAttachment: userMsg.attachment,
             knowledgeContext: knowledgeContext
