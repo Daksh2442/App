@@ -3008,6 +3008,8 @@
       if (!streamSuccess) {
         try {
           assistantMsg.content = '';
+          // activeConv already includes the current user turn; the assistant
+          // placeholder was excluded above, so keep the last message here.
           const memoryMessages = activeConv.messages.slice(0, -1);
           const historyForFallback = memoryMessages.slice(-10).map(m => ({
             role: (m.role === 'assistant' || m.role === 'model') ? 'assistant' : 'user',

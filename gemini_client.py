@@ -23,10 +23,9 @@ import urllib.error
 from typing import List, Dict, Any, Generator, Optional
 
 CANDIDATE_MODELS = [
+    "gemini-2.5-flash",
     "gemini-2.0-flash",
     "gemini-1.5-flash",
-    "gemini-2.5-flash",
-    "gemini-1.5-pro",
 ]
 
 DEFAULT_PERMANENT_KEY = "AQ.Ab8RN6IiMRpqrAQY3ac-dqS1RTPg06OLG5DfFzZWnWhCbEaXEw"
