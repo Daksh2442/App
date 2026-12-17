@@ -190,6 +190,7 @@ class FileAttachmentModel(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[Dict[str, Any]]
+    model: Optional[str] = "gemini-2.5-flash"
     systemInstruction: Optional[str] = None
     temperature: Optional[float] = 0.7
     fileAttachment: Optional[Dict[str, Any]] = None
@@ -294,6 +295,7 @@ def api_chat(req: ChatRequest):
                 file_attachment=req.fileAttachment,
                 knowledge_context=req.knowledgeContext,
                 task_context=req.taskContext,
+                preferred_model=req.model if req.model in {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"} else "gemini-2.5-flash",
             )
             for chunk in stream:
                 if chunk:

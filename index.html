@@ -2953,6 +2953,7 @@
           signal: currentAbortController.signal,
           body: JSON.stringify({
             messages: activeConv.messages.slice(0, -1),
+            model: appState.aiModel || 'gemini-2.5-flash',
             temperature: appState.temperature,
             fileAttachment: userMsg.attachment,
             knowledgeContext: knowledgeContext
