@@ -22,9 +22,11 @@ import urllib.request
 import urllib.error
 from typing import List, Dict, Any, Generator, Optional
 
-CANDIDATE_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
-
-DEFAULT_PERMANENT_KEY = "AQ.Ab8RN6IiMRpqrAQY3ac-dqS1RTPg06OLG5DfFzZWnWhCbEaXEw"
+CANDIDATE_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+]
 
 DEFAULT_SYSTEM_INSTRUCTION = """You are Daksh Intelligence, a state-of-the-art PC Desktop AI Assistant and Workstation Copilot, engineered and owned by Daksh Bugalia.
 You specialize in helping users on their personal computers with:
@@ -94,9 +96,17 @@ def generate_image_card_html(prompt_text: str, is_edit: bool = False) -> str:
 
 class GeminiClient:
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key = (api_key or os.environ.get("GEMINI_API_KEY") or DEFAULT_PERMANENT_KEY).strip()
+        raw = api_key or os.environ.get("GEMINI_API_KEY") or ""
+        self.api_key = raw.strip().strip('"').strip("'")
         self._sdk_client = None
         self._init_sdk()
+
+    def _refresh_api_key(self) -> str:
+        env_key = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
+        if env_key and env_key != self.api_key:
+            self.api_key = env_key
+            self._init_sdk()
+        return self.api_key
 
     def _init_sdk(self):
         """Attempts to initialize the modern google-genai SDK if available."""
@@ -149,8 +159,9 @@ class GeminiClient:
         Streams response chunks from Gemini for a conversational exchange.
         Yields text chunks as they arrive.
         """
-        if not self.api_key:
-            yield "⚠️ **GEMINI_API_KEY is not configured.** Please enter your Gemini API key in the sidebar."
+        api_key = self._refresh_api_key()
+        if not api_key:
+            yield "⚠️ **GEMINI_API_KEY is not configured.** Please set `GEMINI_API_KEY` in your Render Environment Variables."
             return
 
         effective_system = self.build_effective_system_instruction(
@@ -166,21 +177,13 @@ class GeminiClient:
             if is_img:
                 yield generate_image_card_html(last_text, is_edit=(action == "edit"))
                 return
-        # Check if user message is an image generation / edit request
-        if memory_messages:
-            last_text = memory_messages[-1].get("content", "")
-            is_img, action = is_image_generation_prompt(last_text, bool(file_attachment))
-            if is_img:
-                yield generate_image_card_html(last_text, is_edit=(action == "edit"))
-                return
 
-        # Build contents structure
+        # Build sanitized alternating user/model contents for Gemini
         contents = []
         for i, msg in enumerate(memory_messages):
             role = "model" if msg.get("role") in ["assistant", "model"] else "user"
             parts = []
 
-            # If user message is the last one and includes an attachment
             if i == len(memory_messages) - 1 and file_attachment:
                 mime_type = file_attachment.get("mimeType", "")
                 data_b64 = file_attachment.get("data", "")
@@ -199,19 +202,32 @@ class GeminiClient:
                         "text": f"[Attached File: {fname}]\n```\n{text_content}\n```\n\n"
                     })
 
-            content_text = msg.get("content", "")
-            if content_text or parts:
-                if content_text:
-                    parts.append({"text": content_text})
+            content_text = (msg.get("content") or "").strip()
+            if content_text:
+                parts.append({"text": content_text})
+
+            if not parts:
+                continue
+            if not contents and role == "model":
+                # Gemini requires conversation to start with a user turn
+                continue
+            if contents and contents[-1]["role"] == role:
+                contents[-1]["parts"].extend(parts)
+            else:
                 contents.append({"role": role, "parts": parts})
 
-        models_to_try = [preferred_model] if preferred_model else CANDIDATE_MODELS
+        if not contents:
+            contents = [{"role": "user", "parts": [{"text": "Hello"}]}]
+
+        models_to_try = [preferred_model] if preferred_model else list(CANDIDATE_MODELS)
         for m in CANDIDATE_MODELS:
             if m not in models_to_try:
                 models_to_try.append(m)
 
-        # Try with official SDK first
-        if self._sdk_client:
+        last_error = None
+
+        # Try with official SDK first (text-only/compatible parts)
+        if self._sdk_client and not file_attachment:
             for model_name in models_to_try:
                 try:
                     from google.genai import types
@@ -224,20 +240,22 @@ class GeminiClient:
                         contents=contents,
                         config=config,
                     )
+                    yielded_any = False
                     for chunk in stream:
-                        if hasattr(chunk, "text") and chunk.text:
-                            yield chunk.text
-                    return
+                        txt = getattr(chunk, "text", None)
+                        if txt:
+                            yielded_any = True
+                            yield txt
+                    if yielded_any:
+                        return
                 except Exception as sdk_err:
-                    err_str = str(sdk_err)
-                    # If model not found or overloaded, continue to next candidate
+                    last_error = f"Model {model_name}: {sdk_err}"
                     continue
 
         # Fallback to direct REST API streaming
-        last_error = None
         for model_name in models_to_try:
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?key={self.api_key}&alt=sse"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?key={api_key}&alt=sse"
                 payload = {
                     "contents": contents,
                     "systemInstruction": {
@@ -254,10 +272,10 @@ class GeminiClient:
                     method="POST"
                 )
 
+                yielded_any = False
                 with urllib.request.urlopen(req, timeout=30) as response:
-                    buffer = ""
                     for line_bytes in response:
-                        line = line_bytes.decode("utf-8", errors="replace")
+                        line = line_bytes.decode("utf-8", errors="replace").strip()
                         if line.startswith("data: "):
                             data_str = line[6:].strip()
                             if data_str == "[DONE]":
@@ -268,21 +286,23 @@ class GeminiClient:
                                 if candidates:
                                     parts = candidates[0].get("content", {}).get("parts", [])
                                     for part in parts:
-                                        if "text" in part:
+                                        if part.get("text"):
+                                            yielded_any = True
                                             yield part["text"]
                             except Exception:
                                 pass
-                return
+                if yielded_any:
+                    return
             except urllib.error.HTTPError as e:
                 try:
                     err_body = json.loads(e.read().decode("utf-8", errors="replace"))
                     msg = err_body.get("error", {}).get("message", e.reason)
                 except Exception:
                     msg = str(e)
-                last_error = f"Model {model_name} error: {msg}"
+                last_error = f"Model {model_name} HTTP {e.code}: {msg}"
                 continue
             except Exception as e:
-                last_error = str(e)
+                last_error = f"Model {model_name}: {e}"
                 continue
 
         # Robust Tier 2 Fallback to Pollinations AI (Eliminates 503 high demand errors)

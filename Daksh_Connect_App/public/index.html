@@ -361,6 +361,14 @@ html[data-theme="light"] .hero{color:#fff}
 }
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
+.winter-frost-dot{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.winter-frost-dot span{position:absolute;top:-8%;color:rgba(219,234,254,.28);font-size:12px;animation:wDrift linear infinite;user-select:none}
+.winter-frost-dot span:nth-child(1){left:10%;animation-duration:13s}
+.winter-frost-dot span:nth-child(2){left:28%;animation-duration:16s;animation-delay:-4s;font-size:10px}
+.winter-frost-dot span:nth-child(3){left:48%;animation-duration:14s;animation-delay:-7s}
+.winter-frost-dot span:nth-child(4){left:68%;animation-duration:17s;animation-delay:-2s;font-size:14px}
+.winter-frost-dot span:nth-child(5){left:86%;animation-duration:12s;animation-delay:-5s;font-size:10px}
+@keyframes wDrift{0%{transform:translateY(-4vh) translateX(0);opacity:0}20%{opacity:.35}85%{opacity:.3}100%{transform:translateY(106vh) translateX(16px);opacity:0}}
 @media(max-width:1180px){
   .hero-bar{grid-template-columns:repeat(4,1fr)}
   .dash-grid{grid-template-columns:1fr 1fr}
@@ -413,12 +421,13 @@ html[data-theme="light"] .hero{color:#fff}
 
 <!-- Main App Shell -->
 <div id="appView" class="app-shell" hidden>
+  <div class="winter-frost-dot" aria-hidden="true"><span>❄</span><span>❅</span><span>❄</span><span>❆</span><span>❄</span></div>
   <aside id="sidebar" class="sidebar">
     <div class="brand-box brand-row">
       <div class="d-logo">D</div>
       <div>
         <div class="brand-title">Daksh <span>Connect</span></div>
-        <div class="brand-sub">Call · Chat · Connect</div>
+        <div class="brand-sub">Call · Chat · Connect ❄️</div>
       </div>
     </div>
 

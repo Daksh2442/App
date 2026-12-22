@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://daksh-intelligence.onrender.com/sitemap.xml

@@ -70,3 +70,23 @@ body.light-theme .secondary-btn{color:#17324e;background:#fff}
   .desktop-flex { display: flex; }
   .desktop-block { display: block; }
 }
+
+/* Subtle Winter Look (Light frost accents + gentle snow) */
+.winter-pill{font-size:9px;letter-spacing:1.4px;color:#dbeafe;background:rgba(186,230,253,.12);border:1px solid rgba(186,230,253,.32);padding:5px 10px;border-radius:99px;display:inline-flex;align-items:center;gap:5px;backdrop-filter:blur(8px)}
+.glass,.app-card{border-color:rgba(186,230,253,.24)!important;box-shadow:0 20px 60px rgba(0,0,0,.2),inset 0 1px 0 rgba(224,242,254,.18)}
+.winter-snow{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.winter-snow span{position:absolute;top:-10%;color:rgba(224,242,254,.45);font-size:13px;animation:winterFall linear infinite;user-select:none}
+.winter-snow span:nth-child(1){left:6%;animation-duration:11s;animation-delay:0s}
+.winter-snow span:nth-child(2){left:15%;animation-duration:14s;animation-delay:-3s;font-size:10px}
+.winter-snow span:nth-child(3){left:24%;animation-duration:12s;animation-delay:-6s}
+.winter-snow span:nth-child(4){left:35%;animation-duration:16s;animation-delay:-2s;font-size:15px}
+.winter-snow span:nth-child(5){left:44%;animation-duration:13s;animation-delay:-8s;font-size:11px}
+.winter-snow span:nth-child(6){left:53%;animation-duration:15s;animation-delay:-4s}
+.winter-snow span:nth-child(7){left:62%;animation-duration:11.5s;animation-delay:-7s;font-size:10px}
+.winter-snow span:nth-child(8){left:71%;animation-duration:14.5s;animation-delay:-1s;font-size:14px}
+.winter-snow span:nth-child(9){left:80%;animation-duration:12.5s;animation-delay:-5s}
+.winter-snow span:nth-child(10){left:88%;animation-duration:15.5s;animation-delay:-9s;font-size:11px}
+.winter-snow span:nth-child(11){left:94%;animation-duration:13.5s;animation-delay:-3s}
+.winter-snow span:nth-child(12){left:49%;animation-duration:17s;animation-delay:-11s;font-size:9px}
+@keyframes winterFall{0%{transform:translateY(-5vh) translateX(0) rotate(0deg);opacity:0}15%{opacity:.5}85%{opacity:.4}100%{transform:translateY(108vh) translateX(18px) rotate(180deg);opacity:0}}
+@media(max-width:900px){.winter-pill{display:none}}

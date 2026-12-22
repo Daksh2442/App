@@ -190,7 +190,6 @@ class FileAttachmentModel(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[Dict[str, Any]]
-    model: Optional[str] = "gemini-3.8-flash"
     systemInstruction: Optional[str] = None
     temperature: Optional[float] = 0.7
     fileAttachment: Optional[Dict[str, Any]] = None
@@ -266,7 +265,7 @@ def health_check():
         "version": "2.5.0",
         "hasApiKey": bool(key and len(key) > 5),
         "timestamp": datetime.utcnow().isoformat() + "Z",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-2.5-flash",
         "app": "Daksh Intelligence",
         "owner": "Daksh Bugalia",
     }
@@ -295,7 +294,6 @@ def api_chat(req: ChatRequest):
                 file_attachment=req.fileAttachment,
                 knowledge_context=req.knowledgeContext,
                 task_context=req.taskContext,
-                preferred_model=req.model if req.model in {"gemini-3.8-flash", "gemini-3.5-flash-lite"} else "gemini-3.8-flash",
             )
             for chunk in stream:
                 if chunk:
@@ -351,7 +349,7 @@ def api_transcribe(req: TranscribeRequest):
             from google.genai import types
             audio_bytes = base64.b64decode(clean_b64)
             response = gemini_client._sdk_client.models.generate_content(
-                model="gemini-3.8-flash",
+                model="gemini-2.5-flash",
                 contents=[
                     types.Part.from_bytes(data=audio_bytes, mime_type=req.mimeType or "audio/webm"),
                     "Transcribe this spoken speech accurately. Return ONLY the transcribed text in the language spoken.",
@@ -477,6 +475,20 @@ if _connect_subapp is not None:
         return RedirectResponse(url="/connect/")
     app.mount("/connect", _connect_subapp)
     _connect_mounted = True
+
+@app.get("/sitemap.xml")
+def get_sitemap():
+    p = os.path.join(BASE_DIR, "sitemap.xml")
+    if os.path.exists(p):
+        return FileResponse(p, media_type="application/xml")
+    raise HTTPException(status_code=404, detail="sitemap.xml not found")
+
+@app.get("/robots.txt")
+def get_robots():
+    p = os.path.join(BASE_DIR, "robots.txt")
+    if os.path.exists(p):
+        return FileResponse(p, media_type="text/plain")
+    raise HTTPException(status_code=404, detail="robots.txt not found")
 
 @app.get("/logo.jpg")
 def get_logo():
