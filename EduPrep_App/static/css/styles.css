@@ -328,8 +328,11 @@ body {
 
 /* Subtle Winter Frost Accent */
 .sidebar, .card {
-  box-shadow: var(--shadow), inset 0 1px 0 rgba(186, 230, 253, 0.25);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(186, 230, 253, 0.35);
+}
+.topbar {
+  background: linear-gradient(90deg, rgba(186, 230, 253, 0.14), transparent 55%), var(--surface);
 }
 [data-theme="dark"] .card, [data-theme="dark"] .sidebar {
-  border-color: rgba(147, 197, 253, 0.24);
+  border-color: rgba(186, 230, 253, 0.25);
 }
