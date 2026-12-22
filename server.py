@@ -265,7 +265,7 @@ def health_check():
         "version": "2.5.0",
         "hasApiKey": bool(key and len(key) > 5),
         "timestamp": datetime.utcnow().isoformat() + "Z",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.8-flash",
         "app": "Daksh Intelligence",
         "owner": "Daksh Bugalia",
     }
