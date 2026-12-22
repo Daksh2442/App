@@ -23,10 +23,9 @@ import urllib.error
 from typing import List, Dict, Any, Generator, Optional
 
 CANDIDATE_MODELS = [
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
-    "gemini-3.8-flash-lite",
     "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
 ]
 
 DEFAULT_SYSTEM_INSTRUCTION = """You are Daksh Intelligence, a state-of-the-art PC Desktop AI Assistant and Workstation Copilot, engineered and owned by Daksh Bugalia.
@@ -224,6 +223,26 @@ class GeminiClient:
         for m in CANDIDATE_MODELS:
             if m not in models_to_try:
                 models_to_try.append(m)
+
+        # Auto-discover active generateContent models on this API key if needed
+        try:
+            list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+            with urllib.request.urlopen(urllib.request.Request(list_url), timeout=8) as lr:
+                ldata = json.loads(lr.read().decode("utf-8", errors="replace"))
+                for mod in ldata.get("models", []):
+                    mname = (mod.get("name") or "").replace("models/", "")
+                    methods = mod.get("supportedGenerationMethods") or []
+                    if (
+                        mname.startswith("gemini-")
+                        and "generateContent" in methods
+                        and "tts" not in mname
+                        and "image" not in mname
+                        and "embedding" not in mname
+                        and mname not in models_to_try
+                    ):
+                        models_to_try.append(mname)
+        except Exception:
+            pass
 
         last_error = None
 
