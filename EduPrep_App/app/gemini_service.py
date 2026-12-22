@@ -6,7 +6,7 @@ TUTOR_MODES = {
     "general": {
         "id": "general",
         "displayName": "Daksh AI Mentor",
-        "modelName": os.getenv("GEMINI_MODEL_GENERAL", "gemini-2.5-flash"),
+        "modelName": os.getenv("GEMINI_MODEL_GENERAL", "gemini-3.8-flash"),
         "tag": "Balanced",
         "description": "Comprehensive step-by-step explanations & board exam guidance",
         "temperature": 0.7,
@@ -14,7 +14,7 @@ TUTOR_MODES = {
     "fast": {
         "id": "fast",
         "displayName": "Quick Doubts",
-        "modelName": os.getenv("GEMINI_MODEL_FAST", "gemini-2.5-flash-lite"),
+        "modelName": os.getenv("GEMINI_MODEL_FAST", "gemini-3.8-flash-lite"),
         "tag": "Fast",
         "description": "Instant definitions, quick facts & speedy doubt resolutions",
         "temperature": 0.6,
@@ -22,7 +22,7 @@ TUTOR_MODES = {
     "complex": {
         "id": "complex",
         "displayName": "Deep Analysis",
-        "modelName": os.getenv("GEMINI_MODEL_COMPLEX", "gemini-2.5-pro"),
+        "modelName": os.getenv("GEMINI_MODEL_COMPLEX", "gemini-3.8-flash"),
         "tag": "Deep Reasoning",
         "description": "Complex derivations, tough numericals & advanced conceptual synthesis",
         "temperature": 0.4,
