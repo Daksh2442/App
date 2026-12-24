@@ -196,24 +196,95 @@ async function renderHome(main) {
   const quizCount = state.progress.quiz_attempts.length;
   const bmCount = state.progress.bookmarks.length;
 
+  const classPills = [
+    { id: "class_10", label: "Class 10", sub: "Secondary Board" },
+    { id: "class_11", label: "Class 11", sub: "Senior Secondary" },
+    { id: "class_12", label: "Class 12", sub: "Senior Board" },
+  ]
+    .map(
+      (c) => `
+      <button class="class-pill-btn ${state.classId === c.id ? "active" : ""}" onclick="selectHomeClass('${c.id}')">
+        <span style="font-size:18px;">🎓</span>
+        <div>
+          <div style="font-weight:800;font-size:13px;">${c.label}</div>
+          <div style="font-size:11px;opacity:.8;">${c.sub}</div>
+        </div>
+        <span style="margin-left:6px;opacity:.85;">→</span>
+      </button>`
+    )
+    .join("");
+
   main.innerHTML = `
     <div class="hero-banner">
-      <h2>${escapeHtml(cls.displayName)} Board & Exam Prep</h2>
-      <p>${escapeHtml(cls.description)}</p>
-      <div class="hero-actions">
-        <button class="btn btn-light" onclick="navigate('papers')">📝 Practice Papers</button>
-        <button class="btn btn-light" onclick="navigate('formulas')">📐 Formula Deck</button>
-        <button class="btn btn-light" onclick="navigate('files')">📁 Study Files</button>
-        <button class="btn btn-light" onclick="navigate('tutor')">🤖 Ask Daksh AI</button>
-        <button class="btn btn-light" onclick="navigate('search')">🔍 Search Syllabus</button>
-        ${state.isAdmin ? `<button class="btn btn-amber" onclick="navigate('admin')">🛡️ Open Admin Studio</button>` : ""}
+      <div class="hero-flex">
+        <div>
+          <div style="font-size:30px;font-weight:900;letter-spacing:-0.03em;line-height:1.1;">
+            Edu<span style="color:#C084FC;">Prep</span>
+          </div>
+          <div style="font-size:14px;font-weight:700;color:#E9D5FF;margin-top:4px;">With Daksh — ${escapeHtml(cls.displayName)}</div>
+          <p style="margin:8px 0 0;font-size:13px;color:#DDD6FE;">Study Smart • Score High • Achieve More</p>
+        </div>
+        <div class="hero-quote">Dream Big,<br>Prepare Better!</div>
       </div>
     </div>
 
-    <div class="grid-3" style="margin-bottom:20px;">
-      <div class="card"><div class="muted">Chapters Read</div><div style="font-size:26px;font-weight:800;margin-top:4px;">${readCount}</div></div>
-      <div class="card"><div class="muted">Quizzes Taken</div><div style="font-size:26px;font-weight:800;margin-top:4px;">${quizCount}</div></div>
-      <div class="card"><div class="muted">Saved Bookmarks</div><div style="font-size:26px;font-weight:800;margin-top:4px;">${bmCount}</div></div>
+    <div class="class-pills-bar">
+      <span style="font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:6px;">🎓 Select Your Class:</span>
+      ${classPills}
+    </div>
+
+    <div class="grid-3" style="margin-bottom:18px;">
+      <button class="feature-tile" onclick="navigate('formulas')">
+        <span class="feature-ico">📐</span>
+        <div><div style="font-weight:800;font-size:15px;">Formula Deck</div><div class="muted" style="font-size:12px;">All Important Formulas</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+      <button class="feature-tile" onclick="navigate('files')">
+        <span class="feature-ico">📁</span>
+        <div><div style="font-weight:800;font-size:15px;">Study Files</div><div class="muted" style="font-size:12px;">Notes &amp; Resources</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+      <button class="feature-tile" onclick="navigate('papers')">
+        <span class="feature-ico">📝</span>
+        <div><div style="font-weight:800;font-size:15px;">Practice Papers</div><div class="muted" style="font-size:12px;">Previous Year &amp; Model</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+      <button class="feature-tile" onclick="navigate('progress')">
+        <span class="feature-ico">📊</span>
+        <div><div style="font-weight:800;font-size:15px;">Progress</div><div class="muted" style="font-size:12px;">Track Your Performance</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+      <button class="feature-tile" onclick="navigate('tutor')">
+        <span class="feature-ico">🤖</span>
+        <div><div style="font-weight:800;font-size:15px;">Daksh AI Tutor</div><div class="muted" style="font-size:12px;">Ask Anything!</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+      <button class="feature-tile" onclick="openAdminOrModal()">
+        <span class="feature-ico">🛡️</span>
+        <div><div style="font-weight:800;font-size:15px;">Admin Studio</div><div class="muted" style="font-size:12px;">Manage App &amp; Settings</div></div>
+        <span class="arrow-pill">→</span>
+      </button>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:20px;">
+      <div class="card">
+        <h3 style="margin:0 0 6px;">ℹ️ About EduPrep</h3>
+        <p class="muted" style="margin:0 0 12px;">EduPrep With Daksh is your smart study partner for Class 10, 11 &amp; 12. Learn better, prepare better, and achieve higher!</p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;font-weight:700;">
+          <span>📖 ${readCount} Read</span>
+          <span>✅ ${quizCount} Quizzes</span>
+          <span>🔖 ${bmCount} Bookmarks</span>
+        </div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <h3 style="margin:0 0 6px;">⚡ Quick Access</h3>
+          <p class="muted" style="margin:0 0 12px;">Admin Tools &amp; Settings for uploading notes, formulas &amp; quizzes.</p>
+        </div>
+        <div>
+          <button class="btn btn-primary btn-sm" onclick="openAdminOrModal()">Go to Admin Studio →</button>
+        </div>
+      </div>
     </div>
 
     <div class="section-header"><h3>Subjects (${state.subjects.length})</h3></div>
@@ -232,6 +303,7 @@ async function renderHome(main) {
         )
         .join("")}
     </div>
+    <div class="powered-footer">👑 Powered by <b>Daksh Intelligence</b></div>
   `;
 }
 
@@ -1222,7 +1294,7 @@ window.viewStudentDetail = async (sessionId) => {
 };
 
 async function init() {
-  const savedTheme = localStorage.getItem("eduprep_theme") || "light";
+  const savedTheme = localStorage.getItem("eduprep_theme") || "dark";
   setTheme(savedTheme);
 
   $("themeToggleBtn").onclick = () => setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
@@ -1272,6 +1344,11 @@ async function init() {
   $("mobileClassSelect").value = state.classId;
   $("globalClassSelect").onchange = (e) => syncClass(e.target.value);
   $("mobileClassSelect").onchange = (e) => syncClass(e.target.value);
+  window.selectHomeClass = syncClass;
+  window.openAdminOrModal = () => {
+    if (state.isAdmin) navigate("admin", {}, false);
+    else $("adminModal").classList.remove("hidden");
+  };
 
   document.querySelectorAll("[data-view]").forEach((btn) => {
     btn.onclick = () => {

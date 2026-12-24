@@ -2,6 +2,13 @@ import os
 from typing import Any
 import httpx
 
+CANDIDATE_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+]
+
 TUTOR_MODES = {
     "general": {
         "id": "general",
@@ -36,28 +43,37 @@ CLASS_LABELS = {
 }
 
 
+def _sanitize_contents(history: list[dict[str, str]], user_message: str) -> list[dict[str, Any]]:
+    contents: list[dict[str, Any]] = []
+    for msg in history[-10:]:
+        text = (msg.get("text") or "").strip()
+        if not text:
+            continue
+        role = "user" if msg.get("sender") == "user" else "model"
+        if not contents and role == "model":
+            continue
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"].append({"text": text})
+        else:
+            contents.append({"role": role, "parts": [{"text": text}]})
+
+    clean_user = (user_message or "").strip() or "Hello"
+    if contents and contents[-1]["role"] == "user":
+        contents[-1]["parts"].append({"text": clean_user})
+    else:
+        contents.append({"role": "user", "parts": [{"text": clean_user}]})
+    return contents
+
+
 async def ask_daksh_tutor(
     user_message: str,
     history: list[dict[str, str]],
     class_id: str = "class_10",
     tutor_mode: str = "general",
 ) -> dict[str, Any]:
-    """Send a multi-turn tutoring request to Gemini REST API."""
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key or api_key == "MY_GEMINI_API_KEY":
-        return {
-            "configured": False,
-            "modelUsed": "none",
-            "reply": (
-                "Daksh AI Tutor is not configured yet on this server. "
-                "Set the `GEMINI_API_KEY` environment variable (in `.env` or your hosting dashboard) "
-                "to enable live AI tutoring. All chapters, notes, quizzes, formulas, and practice papers "
-                "work offline without an API key!"
-            ),
-        }
-
+    """Send a multi-turn tutoring request to Gemini REST API with model auto-discovery and fallback."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'")
     mode_cfg = TUTOR_MODES.get(tutor_mode, TUTOR_MODES["general"])
-    model_name = mode_cfg["modelName"]
     class_name, level_tag = CLASS_LABELS.get(class_id, ("Class 10", "Secondary Board"))
 
     system_instruction = (
@@ -78,49 +94,106 @@ async def ask_daksh_tutor(
         "6. Maintain an encouraging, motivating tone. Be concise, mathematically accurate, and avoid unnecessary fluff."
     )
 
-    contents = []
-    for msg in history[-10:]:
-        text = (msg.get("text") or "").strip()
-        if not text:
-            continue
-        role = "user" if msg.get("sender") == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": text}]})
+    contents = _sanitize_contents(history, user_message)
+    last_error = ""
 
-    contents.append({"role": "user", "parts": [{"text": user_message}]})
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        if api_key and api_key != "MY_GEMINI_API_KEY":
+            models_to_try = [mode_cfg["modelName"]]
+            for m in CANDIDATE_MODELS:
+                if m not in models_to_try:
+                    models_to_try.append(m)
 
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": mode_cfg["temperature"],
-            "topP": 0.95,
-        },
-    }
+            # Auto-discover active generateContent models on this key
+            try:
+                lr = await client.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}", timeout=8.0)
+                if lr.status_code == 200:
+                    for mod in lr.json().get("models", []):
+                        mname = (mod.get("name") or "").replace("models/", "")
+                        methods = mod.get("supportedGenerationMethods") or []
+                        if (
+                            mname.startswith("gemini-")
+                            and "generateContent" in methods
+                            and "tts" not in mname
+                            and "image" not in mname
+                            and "embedding" not in mname
+                            and mname not in models_to_try
+                        ):
+                            models_to_try.append(mname)
+            except Exception:
+                pass
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            payload = {
+                "systemInstruction": {"parts": [{"text": system_instruction}]},
+                "contents": contents,
+                "generationConfig": {
+                    "temperature": mode_cfg["temperature"],
+                    "topP": 0.95,
+                },
+            }
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(url, json=payload)
+            for model_name in models_to_try:
+                try:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code != 200:
+                        try:
+                            err_msg = resp.json().get("error", {}).get("message", f"HTTP {resp.status_code}")
+                        except Exception:
+                            err_msg = f"HTTP {resp.status_code}"
+                        last_error = f"{model_name}: {err_msg}"
+                        continue
 
-    if resp.status_code != 200:
+                    data = resp.json()
+                    candidates = data.get("candidates") or []
+                    if not candidates:
+                        continue
+                    parts = candidates[0].get("content", {}).get("parts") or []
+                    reply_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                    if reply_text:
+                        return {
+                            "configured": True,
+                            "modelUsed": model_name,
+                            "reply": reply_text,
+                        }
+                except Exception as exc:
+                    last_error = f"{model_name}: {exc}"
+                    continue
+
+        # Fallback to Pollinations AI so Daksh AI Tutor never leaves the student stuck
         try:
-            err_msg = resp.json().get("error", {}).get("message", f"HTTP {resp.status_code}")
+            fb_messages = [{"role": "system", "content": system_instruction}]
+            for msg in history[-10:]:
+                txt = (msg.get("text") or "").strip()
+                if txt:
+                    fb_messages.append({
+                        "role": "user" if msg.get("sender") == "user" else "assistant",
+                        "content": txt,
+                    })
+            fb_messages.append({"role": "user", "content": (user_message or "").strip() or "Hello"})
+            fb_resp = await client.post(
+                "https://text.pollinations.ai/",
+                json={"messages": fb_messages, "model": "openai"},
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+                timeout=30.0,
+            )
+            if fb_resp.status_code == 200 and fb_resp.text.strip():
+                return {
+                    "configured": True,
+                    "modelUsed": "daksh-ai-fallback",
+                    "reply": fb_resp.text.strip(),
+                }
         except Exception:
-            err_msg = f"HTTP {resp.status_code}"
-        raise RuntimeError(f"Gemini API Error ({model_name}): {err_msg}")
+            pass
 
-    data = resp.json()
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise RuntimeError("No response received from Gemini.")
+    if not api_key or api_key == "MY_GEMINI_API_KEY":
+        return {
+            "configured": False,
+            "modelUsed": "none",
+            "reply": (
+                "Daksh AI Tutor is not configured yet on this server. "
+                "Set the `GEMINI_API_KEY` environment variable to enable live Gemini responses."
+            ),
+        }
 
-    parts = candidates[0].get("content", {}).get("parts") or []
-    reply_text = parts[0].get("text", "") if parts else ""
-    if not reply_text.strip():
-        raise RuntimeError("Empty answer returned by model.")
-
-    return {
-        "configured": True,
-        "modelUsed": model_name,
-        "reply": reply_text,
-    }
+    raise RuntimeError(f"Gemini API Error: {last_error or 'Unable to reach AI service.'}")

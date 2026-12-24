@@ -280,7 +280,7 @@ loginForm.addEventListener('submit', async (event) => {
       if (displayName) await updateProfile(credential.user, { displayName });
       localStorage.setItem(`daksh_username_${credential.user.uid}`, handle);
       currentUsername = handle;
-      saveUserProfile(credential.user, { username: handle }).catch(() => {});
+      await saveUserProfile(credential.user, { username: handle }).catch(() => {});
       await syncConnectSSO(credential.user, handle);
       renderUser(auth.currentUser);
       loginForm.reset();
@@ -479,8 +479,8 @@ document.getElementById('settingsForm').addEventListener('submit', async event =
       localStorage.setItem(`daksh_username_${currentUser.uid}`, newHandle);
     }
     if (!currentUser.isGuest) {
-      await updateProfile(currentUser, profile).catch(() => {});
-      saveUserProfile(currentUser, currentUsername ? { username: currentUsername } : {}).catch(() => {});
+      await updateProfile(currentUser, profile);
+      await saveUserProfile(currentUser, currentUsername ? { username: currentUsername } : {});
     } else {
       currentUser.displayName = displayName || currentUser.displayName;
     }
@@ -496,42 +496,28 @@ const usernamePromptForm = document.getElementById('usernamePromptForm');
 if (usernamePromptForm) {
   usernamePromptForm.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!currentUser) return;
     const handle = normalizeHandle(promptHandleInput.value);
     if (!/^[a-z0-9_]{3,22}$/.test(handle)) {
       return setMessage('Username must be 3–22 characters (a-z, 0-9, _).', usernamePromptMsg);
     }
-    const submitBtn = usernamePromptForm.querySelector('button[type="submit"]');
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Saving...'; }
     try {
-      const uid = currentUser?.uid || 'usr-local';
-      const chk = await fetch(`/connect/api/auth/check-username?username=${encodeURIComponent(handle)}&uid=${encodeURIComponent(uid)}`).catch(() => null);
-      if (chk && chk.ok) {
+      const chk = await fetch(`/connect/api/auth/check-username?username=${encodeURIComponent(handle)}&uid=${encodeURIComponent(currentUser.uid || '')}`);
+      if (chk.ok) {
         const chkData = await chk.json();
         if (chkData.available === false) {
-          if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = 'Save username <span>↗</span>'; }
           return setMessage(chkData.reason || 'That username is already taken.', usernamePromptMsg);
         }
       }
       currentUsername = handle;
-      localStorage.setItem(`daksh_username_${uid}`, handle);
-      localStorage.setItem(`daksh_username_prompted_${uid}`, '1');
-      if (currentUser) {
-        saveUserProfile(currentUser, { username: handle }).catch(() => {});
-        await Promise.race([
-          syncConnectSSO(currentUser, handle),
-          new Promise(res => setTimeout(res, 2500))
-        ]).catch(() => {});
-      }
+      localStorage.setItem(`daksh_username_${currentUser.uid}`, handle);
+      localStorage.setItem(`daksh_username_prompted_${currentUser.uid}`, '1');
+      await saveUserProfile(currentUser, { username: handle }).catch(() => {});
+      await syncConnectSSO(currentUser, handle);
       usernamePromptModal.classList.add('hidden');
-      if (currentUser) {
-        menuUser.textContent = `@${handle}${currentUser.email ? ' · ' + currentUser.email : ''}`;
-        if (settingsUsernameInput) settingsUsernameInput.value = handle;
-        syncUserToChat(currentUser);
-      }
+      renderUser(currentUser);
     } catch (e) {
       setMessage('Could not save username right now.', usernamePromptMsg);
-    } finally {
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = 'Save username <span>↗</span>'; }
     }
   });
 }
