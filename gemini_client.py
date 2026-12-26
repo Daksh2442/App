@@ -176,35 +176,65 @@ class GeminiClient:
         hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip().strip('"').strip("'")
         errors: List[str] = []
 
-        # Tier 1 (Fastest Free Studio): Hugging Face FLUX.1-schnell / SDXL when HF_TOKEN is configured
+        # Tier 1 (Fastest Free Studio): Hugging Face FLUX.1-schnell (fal-ai router) & SD3 Medium (hf-inference)
         if hf_token and not is_edit:
-            for hf_model in ("black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"):
-                try:
-                    req = urllib.request.Request(
-                        f"https://router.huggingface.co/hf-inference/models/{hf_model}",
-                        data=json.dumps({"inputs": clean_prompt}).encode("utf-8"),
-                        headers={
-                            "Content-Type": "application/json",
-                            "Accept": "image/png",
-                            "Authorization": f"Bearer {hf_token}",
-                            "x-wait-for-model": "true",
-                        },
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req, timeout=45) as resp:
-                        img_bytes = resp.read()
-                        ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
-                        if img_bytes and len(img_bytes) > 500 and ctype.startswith("image/"):
-                            b64 = base64.b64encode(img_bytes).decode("utf-8")
-                            label = "FLUX.1 Schnell" if "FLUX" in hf_model else "SDXL"
-                            return self._format_image_card_html(
-                                clean_prompt, f"data:{ctype};base64,{b64}", label, False
-                            )
-                except urllib.error.HTTPError as e:
-                    err_txt = e.read().decode("utf-8", errors="replace")[:160]
-                    errors.append(f"HF {hf_model.split('/')[-1]} HTTP {e.code}: {err_txt}")
-                except Exception as e:
-                    errors.append(f"HF {hf_model.split('/')[-1]}: {e}")
+            # 1A. FLUX.1 Schnell via Hugging Face fal-ai provider
+            try:
+                req = urllib.request.Request(
+                    "https://router.huggingface.co/fal-ai/fal-ai/flux/schnell",
+                    data=json.dumps({"prompt": clean_prompt}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {hf_token}",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=35) as resp:
+                    raw_body = resp.read()
+                    ctype = resp.headers.get("Content-Type", "").split(";")[0].strip()
+                    if raw_body and ctype.startswith("image/"):
+                        b64 = base64.b64encode(raw_body).decode("utf-8")
+                        return self._format_image_card_html(
+                            clean_prompt, f"data:{ctype};base64,{b64}", "FLUX.1 Schnell", False
+                        )
+                    jdata = json.loads(raw_body.decode("utf-8", errors="replace"))
+                    imgs = jdata.get("images") or []
+                    if imgs and isinstance(imgs[0], dict) and imgs[0].get("url"):
+                        return self._format_image_card_html(
+                            clean_prompt, imgs[0]["url"], "FLUX.1 Schnell", False
+                        )
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="replace")[:160]
+                errors.append(f"HF FLUX.1-schnell HTTP {e.code}: {err_txt}")
+            except Exception as e:
+                errors.append(f"HF FLUX.1-schnell: {e}")
+
+            # 1B. Stable Diffusion 3 Medium via hf-inference (live on hf-inference)
+            try:
+                req = urllib.request.Request(
+                    "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-3-medium-diffusers",
+                    data=json.dumps({"inputs": clean_prompt}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "image/png",
+                        "Authorization": f"Bearer {hf_token}",
+                        "x-wait-for-model": "true",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    img_bytes = resp.read()
+                    ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
+                    if img_bytes and len(img_bytes) > 500 and ctype.startswith("image/"):
+                        b64 = base64.b64encode(img_bytes).decode("utf-8")
+                        return self._format_image_card_html(
+                            clean_prompt, f"data:{ctype};base64,{b64}", "Stable Diffusion 3", False
+                        )
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="replace")[:160]
+                errors.append(f"HF SD3 HTTP {e.code}: {err_txt}")
+            except Exception as e:
+                errors.append(f"HF SD3: {e}")
 
         # Tier 2: Gemini Nano Banana 3 (works if GEMINI_API_KEY has image billing/quota, or for image editing)
         if api_key and (is_edit or not hf_token):
