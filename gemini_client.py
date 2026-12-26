@@ -173,9 +173,41 @@ class GeminiClient:
         """Generates or edits an image using Nano Banana 3, OpenAI DALL-E/GPT-Image, Hugging Face FLUX, or free Stable Horde."""
         clean_prompt = (prompt_text or "").strip() or "Creative high-detail digital artwork"
         is_edit = bool(file_attachment and (file_attachment.get("mimeType") or "").startswith("image/") and file_attachment.get("data"))
+        hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip().strip('"').strip("'")
+        errors: List[str] = []
 
-        # Tier 1: Gemini Nano Banana 3 (works if GEMINI_API_KEY has image billing/quota)
-        if api_key:
+        # Tier 1 (Fastest Free Studio): Hugging Face FLUX.1-schnell / SDXL when HF_TOKEN is configured
+        if hf_token and not is_edit:
+            for hf_model in ("black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"):
+                try:
+                    req = urllib.request.Request(
+                        f"https://router.huggingface.co/hf-inference/models/{hf_model}",
+                        data=json.dumps({"inputs": clean_prompt}).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "image/png",
+                            "Authorization": f"Bearer {hf_token}",
+                            "x-wait-for-model": "true",
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        img_bytes = resp.read()
+                        ctype = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
+                        if img_bytes and len(img_bytes) > 500 and ctype.startswith("image/"):
+                            b64 = base64.b64encode(img_bytes).decode("utf-8")
+                            label = "FLUX.1 Schnell" if "FLUX" in hf_model else "SDXL"
+                            return self._format_image_card_html(
+                                clean_prompt, f"data:{ctype};base64,{b64}", label, False
+                            )
+                except urllib.error.HTTPError as e:
+                    err_txt = e.read().decode("utf-8", errors="replace")[:160]
+                    errors.append(f"HF {hf_model.split('/')[-1]} HTTP {e.code}: {err_txt}")
+                except Exception as e:
+                    errors.append(f"HF {hf_model.split('/')[-1]}: {e}")
+
+        # Tier 2: Gemini Nano Banana 3 (works if GEMINI_API_KEY has image billing/quota, or for image editing)
+        if api_key and (is_edit or not hf_token):
             parts: List[Dict[str, Any]] = []
             if is_edit and file_attachment:
                 parts.append({
@@ -186,7 +218,7 @@ class GeminiClient:
                 })
             parts.append({"text": clean_prompt})
 
-            for img_model in NANO_BANANA_MODELS:
+            for img_model in NANO_BANANA_MODELS[:2]:
                 try:
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent?key={api_key}"
                     payload = {
@@ -199,7 +231,7 @@ class GeminiClient:
                         headers={"Content-Type": "application/json"},
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=30) as resp:
+                    with urllib.request.urlopen(req, timeout=20) as resp:
                         data = json.loads(resp.read().decode("utf-8", errors="replace"))
                     cands = data.get("candidates") or []
                     if not cands:
@@ -212,12 +244,16 @@ class GeminiClient:
                             return self._format_image_card_html(
                                 clean_prompt, f"data:{img_mime};base64,{img_b64}", "Nano Banana 3", is_edit
                             )
-                except Exception:
-                    continue
+                except urllib.error.HTTPError as e:
+                    errors.append(f"NanoBanana HTTP {e.code}")
+                    if e.code in (403, 429):
+                        break
+                except Exception as e:
+                    errors.append(f"NanoBanana: {e}")
 
-        # Tier 2: OpenAI Image Generation (dall-e-3 / gpt-image-1) using OPENAI_API_KEY or GEMINI_API_KEY_2
+        # Tier 3: OpenAI Image Generation (dall-e-3 / gpt-image-1) using OPENAI_API_KEY or GEMINI_API_KEY_2
         if self.openai_key and not is_edit:
-            for oai_img_model in ("gpt-image-1", "dall-e-3"):
+            for oai_img_model in ("dall-e-3", "gpt-image-1"):
                 try:
                     oai_payload: Dict[str, Any] = {
                         "model": oai_img_model,
@@ -235,7 +271,7 @@ class GeminiClient:
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=45) as resp:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
                         odata = json.loads(resp.read().decode("utf-8", errors="replace"))
                     item = (odata.get("data") or [{}])[0]
                     if item.get("b64_json"):
@@ -246,31 +282,12 @@ class GeminiClient:
                         return self._format_image_card_html(
                             clean_prompt, item["url"], f"OpenAI {oai_img_model}", False
                         )
-                except Exception:
-                    continue
-
-        # Tier 3: Hugging Face Free Tier (FLUX.1-schnell via HF_TOKEN or HUGGINGFACE_API_KEY)
-        hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip().strip('"').strip("'")
-        if hf_token and not is_edit:
-            try:
-                req = urllib.request.Request(
-                    "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-                    data=json.dumps({"inputs": clean_prompt}).encode("utf-8"),
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {hf_token}",
-                    },
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=45) as resp:
-                    img_bytes = resp.read()
-                    if img_bytes and len(img_bytes) > 500:
-                        b64 = base64.b64encode(img_bytes).decode("utf-8")
-                        return self._format_image_card_html(
-                            clean_prompt, f"data:image/png;base64,{b64}", "FLUX.1 Schnell", False
-                        )
-            except Exception:
-                pass
+                except urllib.error.HTTPError as e:
+                    errors.append(f"OpenAI {oai_img_model} HTTP {e.code}")
+                    if e.code in (401, 429):
+                        break
+                except Exception as e:
+                    errors.append(f"OpenAI {oai_img_model}: {e}")
 
         # Tier 4: Free Zero-Key Community Generator (Stable Horde)
         if not is_edit:
@@ -292,24 +309,24 @@ class GeminiClient:
                     },
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=15) as resp:
+                with urllib.request.urlopen(req, timeout=12) as resp:
                     job = json.loads(resp.read().decode("utf-8", errors="replace"))
                 job_id = job.get("id")
                 if job_id:
-                    for _ in range(12):
+                    for _ in range(10):
                         time.sleep(2)
                         chk = urllib.request.Request(
                             f"https://stablehorde.net/api/v2/generate/check/{job_id}",
                             headers={"Client-Agent": "DakshIntelligence:1.0:daksh"},
                         )
-                        with urllib.request.urlopen(chk, timeout=10) as cr:
+                        with urllib.request.urlopen(chk, timeout=8) as cr:
                             status = json.loads(cr.read().decode("utf-8", errors="replace"))
                         if status.get("done"):
                             res_req = urllib.request.Request(
                                 f"https://stablehorde.net/api/v2/generate/status/{job_id}",
                                 headers={"Client-Agent": "DakshIntelligence:1.0:daksh"},
                             )
-                            with urllib.request.urlopen(res_req, timeout=15) as rr:
+                            with urllib.request.urlopen(res_req, timeout=12) as rr:
                                 final = json.loads(rr.read().decode("utf-8", errors="replace"))
                             gens = final.get("generations") or []
                             if gens and gens[0].get("img"):
@@ -317,9 +334,11 @@ class GeminiClient:
                                 img_src = img_val if img_val.startswith("http") else f"data:image/webp;base64,{img_val}"
                                 return self._format_image_card_html(clean_prompt, img_src, "Free AI Image Studio", False)
                             break
-            except Exception:
-                pass
+                    errors.append("StableHorde timed out in queue")
+            except Exception as e:
+                errors.append(f"StableHorde: {e}")
 
+        self._last_image_error = " | ".join(errors) if errors else ("HF_TOKEN not set" if not hf_token else "Unknown image error")
         return None
 
     def _stream_openai(
@@ -422,7 +441,8 @@ class GeminiClient:
             if nb_html:
                 yield nb_html
                 return
-            yield "⚠️ **Nano Banana 3 could not generate the image.** Check that your `GEMINI_API_KEY` has image generation quota enabled."
+            detail = getattr(self, "_last_image_error", "")
+            yield f"⚠️ **Image generation could not complete.** ({detail or 'Check HF_TOKEN / GEMINI_API_KEY on Render.'})"
             return
 
         last_error = None

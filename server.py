@@ -262,11 +262,13 @@ def api_login(req: LoginRequest):
 def health_check():
     key = os.environ.get("GEMINI_API_KEY", gemini_client.api_key)
     oai_key = gemini_client._resolve_openai_key()
+    hf_key = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip()
     return {
         "status": "ok",
         "version": "2.6.0",
         "hasApiKey": bool(key and len(key) > 5),
         "hasOpenAiKey": bool(oai_key and len(oai_key) > 5),
+        "hasHfToken": bool(hf_key and len(hf_key) > 5),
         "timestamp": datetime.utcnow().isoformat() + "Z",
         "model": "gemini-3.8-flash",
         "app": "Daksh Intelligence",
