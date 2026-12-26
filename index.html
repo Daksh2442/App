@@ -2948,55 +2948,6 @@
     }
     window.downloadGeneratedImage = downloadGeneratedImage;
 
-    async function handleImageGeneration(activeConv, userMsg, promptText, isEdit) {
-      const assistantMsg = { role: 'assistant', content: '', timestamp: Date.now() };
-      activeConv.messages.push(assistantMsg);
-      appState.isGenerating = true;
-
-      document.getElementById('send-btn')?.classList.add('hidden');
-      document.getElementById('mobile-send-btn')?.classList.add('opacity-50', 'pointer-events-none');
-      document.getElementById('stop-gen-btn')?.classList.remove('hidden');
-
-      const rawPrompt = extractCleanImagePrompt(promptText);
-      const enhancedPrompt = isEdit 
-        ? `${rawPrompt}, highly detailed artistic transformation, vibrant colors, 8k resolution, masterpiece, professional aesthetic`
-        : `${rawPrompt}, cinematic lighting, photorealistic, 8k resolution, ultra detailed, masterpiece`;
-
-      const seed = Math.floor(Math.random() * 9999999);
-      const encodedPrompt = encodeURIComponent(enhancedPrompt);
-      const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&nologo=true&seed=${seed}`;
-
-      const cardHtml = `
-<div class="my-2 space-y-2.5 max-w-lg">
-  <p class="text-xs text-slate-200">✨ ${isEdit ? 'Here is the edited variation of your image:' : 'Here is your generated image:'} <strong>"${escapeHtml(rawPrompt)}"</strong></p>
-  <div class="relative group rounded-2xl overflow-hidden border border-cyan-500/40 bg-[#060a14] shadow-2xl shadow-cyan-950/40">
-    <img src="${imageUrl}" alt="${escapeHtml(rawPrompt)}" class="w-full h-auto object-cover rounded-2xl transition duration-300 group-hover:scale-[1.01]" loading="lazy" />
-  </div>
-  <div class="flex items-center gap-2 pt-1">
-    <button onclick="downloadGeneratedImage('${imageUrl}', 'daksh_image_${seed}.png')" class="flex-1 py-2 px-3 bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer shadow-md shadow-cyan-500/20 active:scale-95">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-      <span>Download Image (PNG)</span>
-    </button>
-    <a href="${imageUrl}" target="_blank" rel="noopener noreferrer" class="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs rounded-xl font-medium flex items-center justify-center gap-1 transition shrink-0" title="Open full resolution in new tab">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-      <span>Full View</span>
-    </a>
-  </div>
-</div>
-      `;
-
-      assistantMsg.content = cardHtml;
-      updateLastAssistantMessage(assistantMsg.content);
-
-      appState.isGenerating = false;
-      document.getElementById('stop-gen-btn')?.classList.add('hidden');
-      document.getElementById('send-btn')?.classList.remove('hidden');
-      const mobSend = document.getElementById('mobile-send-btn');
-      if (mobSend) mobSend.classList.remove('opacity-50', 'pointer-events-none');
-      saveUserData();
-      renderMessages();
-    }
-
     async function sendMessage() {
       const inputEl = document.getElementById('chat-input');
       const mobileInputEl = document.getElementById('mobile-chat-input');
@@ -3027,15 +2978,7 @@
       document.getElementById('messages-list').classList.remove('hidden');
       renderMessages();
 
-      // 1. Detect if this is an image generation or image edit request (unless Nano Banana 3 is selected, which routes to /api/chat)
-      const hasAttachment = !!(userMsg.attachment && userMsg.attachment.mimeType && userMsg.attachment.mimeType.startsWith('image/'));
-      const imgCheck = isImageGenerationRequest(text, hasAttachment);
-      if (imgCheck.isImage && appState.aiModel !== 'nano-banana-3') {
-        await handleImageGeneration(activeConv, userMsg, text, imgCheck.action === 'edit');
-        return;
-      }
-
-      // 2. Standard Text AI Conversation
+      // Standard AI Conversation (Gemini, ChatGPT, and Nano Banana 3 via /api/chat)
       const assistantMsg = { role: 'assistant', content: '', timestamp: Date.now() };
       activeConv.messages.push(assistantMsg);
       appState.isGenerating = true;
@@ -3118,48 +3061,8 @@
         }
       }
 
-      // FAIL-SAFE TIER 2: If server returned 404/503/error or high demand, use direct Pollinations AI
-      if (!streamSuccess) {
-        try {
-          assistantMsg.content = '';
-          const memoryMessages = activeConv.messages.slice(0, -1);
-          const historyForFallback = memoryMessages.slice(-10).map(m => ({
-            role: (m.role === 'assistant' || m.role === 'model') ? 'assistant' : 'user',
-            content: m.content || ''
-          }));
-
-          const fallbackResponse = await fetch('https://text.pollinations.ai/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: currentAbortController.signal,
-            body: JSON.stringify({
-              messages: [
-                { role: 'system', content: effectiveSystem },
-                ...historyForFallback
-              ],
-              model: 'openai',
-              seed: Math.floor(Math.random() * 99999)
-            })
-          });
-
-          if (fallbackResponse.ok) {
-            const replyText = await fallbackResponse.text();
-            if (replyText) {
-              assistantMsg.content = replyText;
-              updateLastAssistantMessage(assistantMsg.content);
-              streamSuccess = true;
-            }
-          }
-        } catch (fbErr) {
-          if (fbErr.name === 'AbortError') {
-            assistantMsg.content += '\n\n*(Generation stopped by user)*';
-            streamSuccess = true;
-          }
-        }
-      }
-
       if (!streamSuccess && !assistantMsg.content.trim()) {
-        assistantMsg.content = "⚠️ Unable to generate response. Please check your network connection and try again.";
+        assistantMsg.content = "⚠️ Unable to generate response. Please check your API keys and network connection.";
         updateLastAssistantMessage(assistantMsg.content);
       }
 

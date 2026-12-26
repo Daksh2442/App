@@ -23,10 +23,10 @@ import urllib.error
 from typing import List, Dict, Any, Generator, Optional
 
 CANDIDATE_MODELS = [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-pro",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
 ]
 
 OPENAI_MODELS = {
@@ -78,36 +78,6 @@ def is_image_generation_prompt(text: str, has_attachment: bool = False) -> tuple
                 return True, "edit"
     return False, None
 
-def generate_image_card_html(prompt_text: str, is_edit: bool = False) -> str:
-    import urllib.parse, random
-    p = prompt_text.strip()
-    p = re.sub(r'^(?:please\s+)?(?:can\s+you\s+)?(?:generate|create|make|draw|paint|render)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|drawing|art|wallpaper|graphic)?(?:\s+of)?\s*', '', p, flags=re.IGNORECASE)
-    p = re.sub(r'^(?:फोटो|चित्र|तस्वीर|इमेज)\s+(?:बनाओ|दिखाओ)\s*', '', p, flags=re.IGNORECASE)
-    raw_prompt = p.strip() or prompt_text.strip()
-    enhanced = f"{raw_prompt}, highly detailed artistic transformation, vibrant colors, 8k resolution, masterpiece" if is_edit else f"{raw_prompt}, cinematic lighting, photorealistic, 8k resolution, ultra detailed, masterpiece"
-    seed = random.randint(100000, 9999999)
-    encoded = urllib.parse.quote(enhanced)
-    img_url = f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&seed={seed}"
-    clean_p = raw_prompt.replace('"', '&quot;').replace('<', '&lt;')
-    title_text = "Here is the edited variation of your image:" if is_edit else "Here is your generated image:"
-    return f"""
-<div class="my-2 space-y-2.5 max-w-lg">
-  <p class="text-xs text-slate-200">✨ {title_text} <strong>"{clean_p}"</strong></p>
-  <div class="relative group rounded-2xl overflow-hidden border border-cyan-500/40 bg-[#060a14] shadow-2xl shadow-cyan-950/40">
-    <img src="{img_url}" alt="{clean_p}" class="w-full h-auto object-cover rounded-2xl transition duration-300 group-hover:scale-[1.01]" loading="lazy" />
-  </div>
-  <div class="flex items-center gap-2 pt-1">
-    <button onclick="downloadGeneratedImage('{img_url}', 'daksh_image_{seed}.png')" class="flex-1 py-2 px-3 bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer shadow-md shadow-cyan-500/20 active:scale-95">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-      <span>Download Image (PNG)</span>
-    </button>
-    <a href="{img_url}" target="_blank" rel="noopener noreferrer" class="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs rounded-xl font-medium flex items-center justify-center gap-1 transition shrink-0" title="Open full resolution in new tab">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-      <span>Full View</span>
-    </a>
-  </div>
-</div>
-"""
 
 class GeminiClient:
     def __init__(self, api_key: Optional[str] = None):
@@ -343,29 +313,38 @@ class GeminiClient:
             if nb_html:
                 yield nb_html
                 return
-            yield generate_image_card_html(last_text, is_edit=(action == "edit" or bool(file_attachment)))
+            yield "⚠️ **Nano Banana 3 could not generate the image.** Check that your `GEMINI_API_KEY` has image generation quota enabled."
             return
 
         last_error = None
 
         # Explicit ChatGPT / OpenAI model selected
         if sel_model in OPENAI_MODELS:
-            try:
-                yielded = False
-                for chunk in self._stream_openai(sel_model, memory_messages, effective_system, temperature, file_attachment):
-                    yielded = True
-                    yield chunk
-                if yielded:
-                    return
-            except urllib.error.HTTPError as e:
+            if not self.openai_key:
+                yield "⚠️ **ChatGPT API key not configured.** Set `OPENAI_API_KEY` or `GEMINI_API_KEY_2` (starting with `sk-`) in Render Environment Variables."
+                return
+            oai_candidates = [sel_model] if sel_model == "gpt-4o-mini" else [sel_model, "gpt-4o-mini"]
+            for oai_model in oai_candidates:
                 try:
-                    err_body = json.loads(e.read().decode("utf-8", errors="replace"))
-                    msg = err_body.get("error", {}).get("message", e.reason)
-                except Exception:
-                    msg = str(e)
-                last_error = f"ChatGPT {sel_model} HTTP {e.code}: {msg}"
-            except Exception as e:
-                last_error = f"ChatGPT {sel_model}: {e}"
+                    yielded = False
+                    for chunk in self._stream_openai(oai_model, memory_messages, effective_system, temperature, file_attachment):
+                        yielded = True
+                        yield chunk
+                    if yielded:
+                        return
+                except urllib.error.HTTPError as e:
+                    try:
+                        err_body = json.loads(e.read().decode("utf-8", errors="replace"))
+                        msg = err_body.get("error", {}).get("message", e.reason)
+                    except Exception:
+                        msg = str(e)
+                    last_error = f"ChatGPT {oai_model} HTTP {e.code}: {msg}"
+                    if e.code in (401, 429):
+                        break
+                except Exception as e:
+                    last_error = f"ChatGPT {oai_model}: {e}"
+            yield f"⚠️ **ChatGPT Error:** {last_error or 'Unable to generate response.'}"
+            return
 
         if not api_key and not self.openai_key:
             yield "⚠️ **API Key not configured.** Set `GEMINI_API_KEY` or `GEMINI_API_KEY_2` in Render Environment Variables."
@@ -412,30 +391,10 @@ class GeminiClient:
         if not contents:
             contents = [{"role": "user", "parts": [{"text": "Hello"}]}]
 
-        models_to_try = [preferred_model] if (preferred_model and preferred_model not in ("auto", "nano-banana-3") and preferred_model not in OPENAI_MODELS) else list(CANDIDATE_MODELS)
+        models_to_try = [preferred_model] if (preferred_model and preferred_model not in ("auto", "nano-banana-3") and preferred_model not in OPENAI_MODELS) else []
         for m in CANDIDATE_MODELS:
             if m not in models_to_try:
                 models_to_try.append(m)
-
-        # Auto-discover active generateContent models on this API key if needed
-        try:
-            list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-            with urllib.request.urlopen(urllib.request.Request(list_url), timeout=8) as lr:
-                ldata = json.loads(lr.read().decode("utf-8", errors="replace"))
-                for mod in ldata.get("models", []):
-                    mname = (mod.get("name") or "").replace("models/", "")
-                    methods = mod.get("supportedGenerationMethods") or []
-                    if (
-                        mname.startswith("gemini-")
-                        and "generateContent" in methods
-                        and "tts" not in mname
-                        and "image" not in mname
-                        and "embedding" not in mname
-                        and mname not in models_to_try
-                    ):
-                        models_to_try.append(mname)
-        except Exception:
-            pass
 
         last_error = None
 
@@ -518,7 +477,7 @@ class GeminiClient:
                 last_error = f"Model {model_name}: {e}"
                 continue
 
-        # If OpenAI key is configured and Auto or Gemini failed, try GPT-4o-mini before Pollinations
+        # If OpenAI key is configured and Auto or Gemini failed, try GPT-4o-mini
         if self.openai_key and sel_model not in OPENAI_MODELS:
             try:
                 yielded = False
@@ -527,33 +486,10 @@ class GeminiClient:
                     yield chunk
                 if yielded:
                     return
-            except Exception:
-                pass
+            except Exception as oai_err:
+                last_error = f"{last_error} | ChatGPT fallback: {oai_err}" if last_error else f"ChatGPT fallback: {oai_err}"
 
-        # Robust Tier 2 Fallback to Pollinations AI (Eliminates 503 high demand errors)
-        try:
-            fb_payload = {
-                "messages": [
-                    {"role": "system", "content": effective_system},
-                    *[{"role": ("assistant" if m.get("role") in ["assistant", "model"] else "user"), "content": m.get("content", "")} for m in memory_messages]
-                ],
-                "model": "openai"
-            }
-            fb_req = urllib.request.Request(
-                "https://text.pollinations.ai/",
-                data=json.dumps(fb_payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
-                method="POST"
-            )
-            with urllib.request.urlopen(fb_req, timeout=25) as fb_res:
-                ans_text = fb_res.read().decode("utf-8", errors="replace")
-                if ans_text and ans_text.strip():
-                    yield ans_text
-                    return
-        except Exception:
-            pass
-
-        yield f"\n\n⚠️ **Error communicating with Gemini:** {last_error or 'Unable to generate response. Check your API key and network connection.'}"
+        yield f"\n\n⚠️ **Error communicating with AI:** {last_error or 'Unable to generate response. Check your API key and network connection.'}"
 
     def run_quick_tool(self, tool_type: str, user_input: str, context: Optional[str] = None) -> str:
         """
