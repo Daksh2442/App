@@ -23,9 +23,24 @@ import urllib.error
 from typing import List, Dict, Any, Generator, Optional
 
 CANDIDATE_MODELS = [
-    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
+    "gemini-2.5-pro",
+]
+
+OPENAI_MODELS = {
+    "gpt-4o",
+    "gpt-4o-mini",
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "o3-mini",
+}
+
+NANO_BANANA_MODELS = [
+    "gemini-2.5-flash-image",
+    "gemini-3-pro-image-preview",
+    "nano-banana-pro-preview",
 ]
 
 DEFAULT_SYSTEM_INSTRUCTION = """You are Daksh Intelligence, a state-of-the-art PC Desktop AI Assistant and Workstation Copilot, engineered and owned by Daksh Bugalia.
@@ -98,14 +113,25 @@ class GeminiClient:
     def __init__(self, api_key: Optional[str] = None):
         raw = api_key or os.environ.get("GEMINI_API_KEY") or ""
         self.api_key = raw.strip().strip('"').strip("'")
+        self.openai_key = self._resolve_openai_key()
         self._sdk_client = None
         self._init_sdk()
+
+    def _resolve_openai_key(self) -> str:
+        explicit = (os.environ.get("OPENAI_API_KEY") or "").strip().strip('"').strip("'")
+        if explicit:
+            return explicit
+        k2 = (os.environ.get("GEMINI_API_KEY_2") or "").strip().strip('"').strip("'")
+        if k2 and not k2.startswith("AIza"):
+            return k2
+        return ""
 
     def _refresh_api_key(self) -> str:
         env_key = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
         if env_key and env_key != self.api_key:
             self.api_key = env_key
             self._init_sdk()
+        self.openai_key = self._resolve_openai_key()
         return self.api_key
 
     def _init_sdk(self):
@@ -145,6 +171,147 @@ class GeminiClient:
 
         return effective
 
+    def _generate_nano_banana_image(
+        self,
+        prompt_text: str,
+        api_key: str,
+        file_attachment: Optional[Dict[str, Any]] = None,
+    ) -> Optional[str]:
+        """Generates or edits an image using Nano Banana 3 (Gemini native image models)."""
+        if not api_key:
+            return None
+        parts: List[Dict[str, Any]] = []
+        is_edit = False
+        if file_attachment and (file_attachment.get("mimeType") or "").startswith("image/") and file_attachment.get("data"):
+            is_edit = True
+            parts.append({
+                "inlineData": {
+                    "mimeType": file_attachment["mimeType"],
+                    "data": file_attachment["data"],
+                }
+            })
+        clean_prompt = (prompt_text or "").strip() or "Creative high-detail digital artwork"
+        parts.append({"text": clean_prompt})
+
+        for img_model in NANO_BANANA_MODELS:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"role": "user", "parts": parts}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                cands = data.get("candidates") or []
+                if not cands:
+                    continue
+                resp_parts = cands[0].get("content", {}).get("parts") or []
+                text_notes = []
+                img_b64 = None
+                img_mime = "image/png"
+                for p in resp_parts:
+                    if isinstance(p, dict) and p.get("inlineData", {}).get("data"):
+                        img_b64 = p["inlineData"]["data"]
+                        img_mime = p["inlineData"].get("mimeType") or "image/png"
+                    elif isinstance(p, dict) and p.get("text"):
+                        text_notes.append(p["text"])
+                if img_b64:
+                    data_uri = f"data:{img_mime};base64,{img_b64}"
+                    title = "🍌 Nano Banana 3 edited image:" if is_edit else "🍌 Nano Banana 3 generated image:"
+                    note_html = f'<p class="text-xs text-slate-300">{text_notes[0]}</p>' if text_notes else ""
+                    return f"""
+<div class="my-2 space-y-2.5 max-w-lg">
+  <p class="text-xs text-slate-200">{title} <strong>"{clean_prompt.replace('"', '&quot;').replace('<', '&lt;')}"</strong></p>
+  {note_html}
+  <div class="relative rounded-2xl overflow-hidden border border-amber-400/40 bg-[#060a14] shadow-2xl">
+    <img src="{data_uri}" alt="Nano Banana 3 output" class="w-full h-auto object-cover rounded-2xl" />
+  </div>
+  <div class="flex items-center gap-2 pt-1">
+    <a href="{data_uri}" download="nano_banana_3.png" class="flex-1 py-2 px-3 bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md">
+      <span>⬇ Download Image (PNG)</span>
+    </a>
+  </div>
+</div>
+"""
+            except Exception:
+                continue
+        return None
+
+    def _stream_openai(
+        self,
+        model_name: str,
+        memory_messages: List[Dict[str, Any]],
+        effective_system: str,
+        temperature: float,
+        file_attachment: Optional[Dict[str, Any]] = None,
+    ) -> Generator[str, None, None]:
+        """Streams chat completions from OpenAI / ChatGPT REST API."""
+        if not self.openai_key:
+            raise RuntimeError("ChatGPT API key is not configured (set OPENAI_API_KEY or GEMINI_API_KEY_2 on Render).")
+
+        is_reasoning = model_name.startswith("o3") or model_name.startswith("o1")
+        oai_messages: List[Dict[str, Any]] = [
+            {"role": "developer" if is_reasoning else "system", "content": effective_system}
+        ]
+        for i, msg in enumerate(memory_messages):
+            role = "assistant" if msg.get("role") in ["assistant", "model"] else "user"
+            content_text = (msg.get("content") or "").strip()
+            if i == len(memory_messages) - 1 and file_attachment:
+                mime_type = file_attachment.get("mimeType", "")
+                data_b64 = file_attachment.get("data", "")
+                text_content = file_attachment.get("text", "")
+                if mime_type.startswith("image/") and data_b64 and not is_reasoning:
+                    parts: List[Dict[str, Any]] = []
+                    if content_text:
+                        parts.append({"type": "text", "text": content_text})
+                    parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{data_b64}"}})
+                    oai_messages.append({"role": "user", "content": parts})
+                    continue
+                elif text_content:
+                    fname = file_attachment.get("name", "document")
+                    content_text = f"[Attached File: {fname}]\n```\n{text_content}\n```\n\n{content_text}".strip()
+            if content_text:
+                oai_messages.append({"role": role, "content": content_text})
+
+        payload: Dict[str, Any] = {
+            "model": model_name,
+            "messages": oai_messages,
+            "stream": True,
+        }
+        if not is_reasoning:
+            payload["temperature"] = max(0.0, min(1.5, float(temperature)))
+
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.openai_key}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            for line_bytes in resp:
+                line = line_bytes.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data: "):
+                    continue
+                data_str = line[6:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                    delta = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
+                    if delta:
+                        yield delta
+                except Exception:
+                    pass
+
     def stream_chat(
         self,
         messages: List[Dict[str, Any]],
@@ -156,13 +323,10 @@ class GeminiClient:
         preferred_model: Optional[str] = None,
     ) -> Generator[str, None, None]:
         """
-        Streams response chunks from Gemini for a conversational exchange.
-        Yields text chunks as they arrive.
+        Streams response chunks from Gemini, ChatGPT (OpenAI), or Nano Banana 3.
         """
         api_key = self._refresh_api_key()
-        if not api_key:
-            yield "⚠️ **GEMINI_API_KEY is not configured.** Please set `GEMINI_API_KEY` in your Render Environment Variables."
-            return
+        sel_model = (preferred_model or "auto").strip()
 
         effective_system = self.build_effective_system_instruction(
             system_instruction, knowledge_context, task_context
@@ -170,13 +334,42 @@ class GeminiClient:
 
         # Retain last 12 messages for memory
         memory_messages = messages[-12:] if len(messages) > 12 else messages
-        # Check if user message is an image generation / edit request
-        if memory_messages:
-            last_text = memory_messages[-1].get("content", "")
-            is_img, action = is_image_generation_prompt(last_text, bool(file_attachment))
-            if is_img:
-                yield generate_image_card_html(last_text, is_edit=(action == "edit"))
+        last_text = memory_messages[-1].get("content", "") if memory_messages else ""
+
+        # Nano Banana 3 explicit mode or natural image prompt
+        is_img, action = is_image_generation_prompt(last_text, bool(file_attachment))
+        if sel_model == "nano-banana-3" or is_img:
+            nb_html = self._generate_nano_banana_image(last_text, api_key, file_attachment=file_attachment)
+            if nb_html:
+                yield nb_html
                 return
+            yield generate_image_card_html(last_text, is_edit=(action == "edit" or bool(file_attachment)))
+            return
+
+        last_error = None
+
+        # Explicit ChatGPT / OpenAI model selected
+        if sel_model in OPENAI_MODELS:
+            try:
+                yielded = False
+                for chunk in self._stream_openai(sel_model, memory_messages, effective_system, temperature, file_attachment):
+                    yielded = True
+                    yield chunk
+                if yielded:
+                    return
+            except urllib.error.HTTPError as e:
+                try:
+                    err_body = json.loads(e.read().decode("utf-8", errors="replace"))
+                    msg = err_body.get("error", {}).get("message", e.reason)
+                except Exception:
+                    msg = str(e)
+                last_error = f"ChatGPT {sel_model} HTTP {e.code}: {msg}"
+            except Exception as e:
+                last_error = f"ChatGPT {sel_model}: {e}"
+
+        if not api_key and not self.openai_key:
+            yield "⚠️ **API Key not configured.** Set `GEMINI_API_KEY` or `GEMINI_API_KEY_2` in Render Environment Variables."
+            return
 
         # Build sanitized alternating user/model contents for Gemini
         contents = []
@@ -219,7 +412,7 @@ class GeminiClient:
         if not contents:
             contents = [{"role": "user", "parts": [{"text": "Hello"}]}]
 
-        models_to_try = [preferred_model] if preferred_model else list(CANDIDATE_MODELS)
+        models_to_try = [preferred_model] if (preferred_model and preferred_model not in ("auto", "nano-banana-3") and preferred_model not in OPENAI_MODELS) else list(CANDIDATE_MODELS)
         for m in CANDIDATE_MODELS:
             if m not in models_to_try:
                 models_to_try.append(m)
@@ -324,6 +517,18 @@ class GeminiClient:
             except Exception as e:
                 last_error = f"Model {model_name}: {e}"
                 continue
+
+        # If OpenAI key is configured and Auto or Gemini failed, try GPT-4o-mini before Pollinations
+        if self.openai_key and sel_model not in OPENAI_MODELS:
+            try:
+                yielded = False
+                for chunk in self._stream_openai("gpt-4o-mini", memory_messages, effective_system, temperature, file_attachment):
+                    yielded = True
+                    yield chunk
+                if yielded:
+                    return
+            except Exception:
+                pass
 
         # Robust Tier 2 Fallback to Pollinations AI (Eliminates 503 high demand errors)
         try:

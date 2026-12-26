@@ -773,6 +773,31 @@
                   <i data-lucide="mic" class="w-4 h-4"></i>
                 </button>
 
+                <!-- AI Model Selector Button + Dropdown -->
+                <div id="model-picker-wrapper" class="relative shrink-0">
+                  <button type="button" id="model-picker-btn" onclick="toggleModelPicker('desktop', event)" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/90 border border-cyan-500/30 hover:border-cyan-400/70 text-[11px] font-semibold text-cyan-200 transition-all cursor-pointer shadow-sm" title="Select AI Model (Nano Banana 3, Gemini, ChatGPT)">
+                    <span id="model-picker-label">✨ Auto</span>
+                    <i data-lucide="chevron-up" class="w-3 h-3 opacity-75"></i>
+                  </button>
+                  <div id="model-picker-menu" class="hidden absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-[#0b1120]/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl p-2 z-50 max-h-80 overflow-y-auto text-left">
+                    <div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Smart Router</div>
+                    <button type="button" onclick="selectAIModel('auto')" data-model-opt="auto" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-cyan-500/20 flex items-center justify-between transition cursor-pointer"><span>✨ Auto (Best Available)</span><span class="text-[10px] text-cyan-400">Smart</span></button>
+                    <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">Image Studio</div>
+                    <button type="button" onclick="selectAIModel('nano-banana-3')" data-model-opt="nano-banana-3" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-amber-200 hover:bg-amber-500/20 flex items-center justify-between transition cursor-pointer"><span>🍌 Nano Banana 3</span><span class="text-[10px] text-amber-400">Image</span></button>
+                    <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-blue-400">Google Gemini</div>
+                    <button type="button" onclick="selectAIModel('gemini-3.8-flash')" data-model-opt="gemini-3.8-flash" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>⚡ Gemini 3.8 Flash</span><span class="text-[10px] text-blue-400">Latest</span></button>
+                    <button type="button" onclick="selectAIModel('gemini-3.5-flash-lite')" data-model-opt="gemini-3.5-flash-lite" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>⚡ Gemini 3.5 Flash Lite</span><span class="text-[10px] text-blue-400">Fast</span></button>
+                    <button type="button" onclick="selectAIModel('gemini-2.5-flash')" data-model-opt="gemini-2.5-flash" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>💎 Gemini 2.5 Flash</span><span class="text-[10px] text-blue-400">Balanced</span></button>
+                    <button type="button" onclick="selectAIModel('gemini-2.5-pro')" data-model-opt="gemini-2.5-pro" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>🧠 Gemini 2.5 Pro</span><span class="text-[10px] text-blue-400">Pro</span></button>
+                    <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400">OpenAI ChatGPT</div>
+                    <button type="button" onclick="selectAIModel('gpt-4o')" data-model-opt="gpt-4o" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🤖 GPT-4o</span><span class="text-[10px] text-emerald-400">Flagship</span></button>
+                    <button type="button" onclick="selectAIModel('gpt-4o-mini')" data-model-opt="gpt-4o-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🤖 GPT-4o Mini</span><span class="text-[10px] text-emerald-400">Fast</span></button>
+                    <button type="button" onclick="selectAIModel('gpt-4.1')" data-model-opt="gpt-4.1" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🚀 GPT-4.1</span><span class="text-[10px] text-emerald-400">Coding</span></button>
+                    <button type="button" onclick="selectAIModel('gpt-4.1-mini')" data-model-opt="gpt-4.1-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🚀 GPT-4.1 Mini</span><span class="text-[10px] text-emerald-400">Fast</span></button>
+                    <button type="button" onclick="selectAIModel('o3-mini')" data-model-opt="o3-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🧩 o3-mini</span><span class="text-[10px] text-emerald-400">Reason</span></button>
+                  </div>
+                </div>
+
                 <textarea id="chat-input" rows="1" placeholder="Ask Daksh Intelligence anything... (Shift+Enter for new line)" class="flex-1 bg-transparent text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none py-1 max-h-32 leading-relaxed" onkeydown="handleInputKeydown(event)"></textarea>
 
                 <!-- Stop Generating Button -->
@@ -810,6 +835,31 @@
               <button type="button" id="mobile-mic-btn" onclick="toggleMicrophone()" class="p-2 text-gray-400 hover:text-cyan-400 rounded-xl transition hover:bg-[#182033] cursor-pointer" title="Voice Dictation">
                 <i class="fa-solid fa-microphone text-sm"></i>
               </button>
+
+              <!-- Mobile AI Model Selector Button + Dropdown -->
+              <div id="mobile-model-wrapper" class="relative shrink-0">
+                <button type="button" id="mobile-model-btn" onclick="toggleModelPicker('mobile', event)" class="px-2 py-1.5 rounded-xl bg-[#131b2e] border border-cyan-500/30 text-[10px] font-semibold text-cyan-200 flex items-center gap-1 cursor-pointer" title="Select AI Model">
+                  <span id="mobile-model-label">✨ Auto</span>
+                  <i class="fa-solid fa-chevron-up text-[9px] opacity-75"></i>
+                </button>
+                <div id="mobile-model-menu" class="hidden absolute bottom-full left-0 mb-2 w-60 rounded-2xl bg-[#0b1120]/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl p-2 z-50 max-h-72 overflow-y-auto text-left">
+                  <div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Smart Router</div>
+                  <button type="button" onclick="selectAIModel('auto')" data-model-opt="auto" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-cyan-500/20 flex items-center justify-between transition cursor-pointer"><span>✨ Auto</span><span class="text-[10px] text-cyan-400">Smart</span></button>
+                  <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">Image Studio</div>
+                  <button type="button" onclick="selectAIModel('nano-banana-3')" data-model-opt="nano-banana-3" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-amber-200 hover:bg-amber-500/20 flex items-center justify-between transition cursor-pointer"><span>🍌 Nano Banana 3</span><span class="text-[10px] text-amber-400">Image</span></button>
+                  <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-blue-400">Google Gemini</div>
+                  <button type="button" onclick="selectAIModel('gemini-3.8-flash')" data-model-opt="gemini-3.8-flash" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>⚡ Gemini 3.8 Flash</span><span class="text-[10px] text-blue-400">Latest</span></button>
+                  <button type="button" onclick="selectAIModel('gemini-3.5-flash-lite')" data-model-opt="gemini-3.5-flash-lite" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>⚡ Gemini 3.5 Lite</span><span class="text-[10px] text-blue-400">Fast</span></button>
+                  <button type="button" onclick="selectAIModel('gemini-2.5-flash')" data-model-opt="gemini-2.5-flash" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>💎 Gemini 2.5 Flash</span><span class="text-[10px] text-blue-400">Balanced</span></button>
+                  <button type="button" onclick="selectAIModel('gemini-2.5-pro')" data-model-opt="gemini-2.5-pro" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-blue-500/20 flex items-center justify-between transition cursor-pointer"><span>🧠 Gemini 2.5 Pro</span><span class="text-[10px] text-blue-400">Pro</span></button>
+                  <div class="px-2 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400">OpenAI ChatGPT</div>
+                  <button type="button" onclick="selectAIModel('gpt-4o')" data-model-opt="gpt-4o" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🤖 GPT-4o</span><span class="text-[10px] text-emerald-400">Flagship</span></button>
+                  <button type="button" onclick="selectAIModel('gpt-4o-mini')" data-model-opt="gpt-4o-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🤖 GPT-4o Mini</span><span class="text-[10px] text-emerald-400">Fast</span></button>
+                  <button type="button" onclick="selectAIModel('gpt-4.1')" data-model-opt="gpt-4.1" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🚀 GPT-4.1</span><span class="text-[10px] text-emerald-400">Coding</span></button>
+                  <button type="button" onclick="selectAIModel('gpt-4.1-mini')" data-model-opt="gpt-4.1-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🚀 GPT-4.1 Mini</span><span class="text-[10px] text-emerald-400">Fast</span></button>
+                  <button type="button" onclick="selectAIModel('o3-mini')" data-model-opt="o3-mini" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-emerald-500/20 flex items-center justify-between transition cursor-pointer"><span>🧩 o3-mini</span><span class="text-[10px] text-emerald-400">Reason</span></button>
+                </div>
+              </div>
 
               <!-- Input Text Field -->
               <input 
@@ -1032,15 +1082,6 @@
         </div>
 
         <div class="space-y-3">
-          <div class="p-3 bg-[#050914] border border-slate-800 rounded-xl space-y-2">
-            <label class="block text-slate-200 font-medium">AI Model Engine</label>
-            <select id="setting-ai-model" class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-white focus:outline-none">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (Default · Ultra-Fast)</option>
-              <option value="gemini-1.5-flash">Gemini 1.5 Flash (Stable Workhorse)</option>
-              <option value="gemini-2.0-flash">Gemini 2.0 Flash (Experimental Preview)</option>
-            </select>
-          </div>
-
           <div class="p-3 bg-[#050914] border border-slate-800 rounded-xl space-y-2">
             <label class="block text-slate-200 font-medium">Assistant Persona</label>
             <select id="setting-persona" class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-white focus:outline-none">
@@ -1839,6 +1880,78 @@
       }
     }
 
+    const AI_MODEL_LABELS = {
+      'auto': '✨ Auto',
+      'nano-banana-3': '🍌 Nano Banana 3',
+      'gemini-3.8-flash': '⚡ Gemini 3.8 Flash',
+      'gemini-3.5-flash-lite': '⚡ Gemini 3.5 Lite',
+      'gemini-2.5-flash': '💎 Gemini 2.5 Flash',
+      'gemini-2.5-pro': '🧠 Gemini 2.5 Pro',
+      'gpt-4o': '🤖 GPT-4o',
+      'gpt-4o-mini': '🤖 GPT-4o Mini',
+      'gpt-4.1': '🚀 GPT-4.1',
+      'gpt-4.1-mini': '🚀 GPT-4.1 Mini',
+      'o3-mini': '🧩 o3-mini'
+    };
+
+    function updateModelPickerUI() {
+      const activeId = (typeof appState !== 'undefined' && appState.aiModel) ? appState.aiModel : 'auto';
+      const labelText = AI_MODEL_LABELS[activeId] || activeId;
+      const desktopLabel = document.getElementById('model-picker-label');
+      const mobileLabel = document.getElementById('mobile-model-label');
+      if (desktopLabel) desktopLabel.textContent = labelText;
+      if (mobileLabel) mobileLabel.textContent = labelText;
+
+      document.querySelectorAll('[data-model-opt]').forEach(btn => {
+        const isSelected = btn.getAttribute('data-model-opt') === activeId;
+        btn.classList.toggle('bg-cyan-500/25', isSelected);
+        btn.classList.toggle('ring-1', isSelected);
+        btn.classList.toggle('ring-cyan-400/60', isSelected);
+      });
+    }
+
+    function toggleModelPicker(mode, event) {
+      if (event) event.stopPropagation();
+      const desktopMenu = document.getElementById('model-picker-menu');
+      const mobileMenu = document.getElementById('mobile-model-menu');
+      if (mode === 'mobile') {
+        if (desktopMenu) desktopMenu.classList.add('hidden');
+        if (mobileMenu) mobileMenu.classList.toggle('hidden');
+      } else {
+        if (mobileMenu) mobileMenu.classList.add('hidden');
+        if (desktopMenu) desktopMenu.classList.toggle('hidden');
+      }
+      updateModelPickerUI();
+    }
+
+    function selectAIModel(modelId) {
+      if (typeof appState !== 'undefined') {
+        appState.aiModel = modelId;
+      }
+      localStorage.setItem('AI_MODEL', modelId);
+      const desktopMenu = document.getElementById('model-picker-menu');
+      const mobileMenu = document.getElementById('mobile-model-menu');
+      if (desktopMenu) desktopMenu.classList.add('hidden');
+      if (mobileMenu) mobileMenu.classList.add('hidden');
+      updateModelPickerUI();
+      if (typeof showToast === 'function') {
+        showToast(`AI Model: ${AI_MODEL_LABELS[modelId] || modelId}`, 'success');
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const desktopWrap = document.getElementById('model-picker-wrapper');
+      const mobileWrap = document.getElementById('mobile-model-wrapper');
+      if (desktopWrap && !desktopWrap.contains(e.target)) {
+        document.getElementById('model-picker-menu')?.classList.add('hidden');
+      }
+      if (mobileWrap && !mobileWrap.contains(e.target)) {
+        document.getElementById('mobile-model-menu')?.classList.add('hidden');
+      }
+    });
+
+    document.addEventListener('DOMContentLoaded', updateModelPickerUI);
+
     function openInstallModal() {
       const modal = document.getElementById('modal-install-app');
       if (modal) {
@@ -1885,7 +1998,7 @@
 
     let appState = {
       apiKey: localStorage.getItem('GEMINI_API_KEY') || '',
-      aiModel: localStorage.getItem('AI_MODEL') || 'gemini-2.5-flash',
+      aiModel: localStorage.getItem('AI_MODEL') || 'auto',
       persona: localStorage.getItem('AI_PERSONA') || 'daksh-core',
       temperature: parseFloat(localStorage.getItem('AI_TEMP') || '0.7'),
       autoSpeak: localStorage.getItem('AUTO_SPEAK') === 'true',
@@ -2420,7 +2533,6 @@
       document.getElementById('setting-voice-rate').value = appState.voiceRate;
       document.getElementById('voice-speed-val').innerText = appState.voiceRate + 'x';
 
-      document.getElementById('setting-ai-model').value = appState.aiModel;
       document.getElementById('setting-persona').value = appState.persona;
       document.getElementById('setting-temperature').value = appState.temperature;
       document.getElementById('temp-val').innerText = appState.temperature;
@@ -2464,7 +2576,6 @@
       appState.autoSpeak = document.getElementById('setting-auto-speak').checked;
       appState.voiceModel = document.getElementById('setting-voice-model').value;
       appState.voiceRate = parseFloat(document.getElementById('setting-voice-rate').value);
-      appState.aiModel = document.getElementById('setting-ai-model').value;
       appState.persona = document.getElementById('setting-persona').value;
       appState.temperature = parseFloat(document.getElementById('setting-temperature').value);
       appState.apiKey = document.getElementById('setting-api-key').value.trim();
@@ -2472,7 +2583,6 @@
       localStorage.setItem('AUTO_SPEAK', appState.autoSpeak);
       localStorage.setItem('VOICE_MODEL', appState.voiceModel);
       localStorage.setItem('VOICE_RATE', appState.voiceRate);
-      localStorage.setItem('AI_MODEL', appState.aiModel);
       localStorage.setItem('AI_PERSONA', appState.persona);
       localStorage.setItem('AI_TEMP', appState.temperature);
       localStorage.setItem('GEMINI_API_KEY', appState.apiKey);
@@ -2917,10 +3027,10 @@
       document.getElementById('messages-list').classList.remove('hidden');
       renderMessages();
 
-      // 1. Detect if this is an image generation or image edit request
+      // 1. Detect if this is an image generation or image edit request (unless Nano Banana 3 is selected, which routes to /api/chat)
       const hasAttachment = !!(userMsg.attachment && userMsg.attachment.mimeType && userMsg.attachment.mimeType.startsWith('image/'));
       const imgCheck = isImageGenerationRequest(text, hasAttachment);
-      if (imgCheck.isImage) {
+      if (imgCheck.isImage && appState.aiModel !== 'nano-banana-3') {
         await handleImageGeneration(activeConv, userMsg, text, imgCheck.action === 'edit');
         return;
       }
@@ -2955,6 +3065,7 @@
             messages: activeConv.messages.slice(0, -1),
             systemInstruction: effectiveSystem,
             temperature: appState.temperature,
+            model: appState.aiModel || 'auto',
             fileAttachment: userMsg.attachment,
             knowledgeContext: knowledgeContext
           })

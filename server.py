@@ -190,6 +190,7 @@ class FileAttachmentModel(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[Dict[str, Any]]
+    model: Optional[str] = "auto"
     systemInstruction: Optional[str] = None
     temperature: Optional[float] = 0.7
     fileAttachment: Optional[Dict[str, Any]] = None
@@ -260,14 +261,37 @@ def api_login(req: LoginRequest):
 @app.get("/api/health")
 def health_check():
     key = os.environ.get("GEMINI_API_KEY", gemini_client.api_key)
+    oai_key = gemini_client._resolve_openai_key()
     return {
         "status": "ok",
-        "version": "2.5.0",
+        "version": "2.6.0",
         "hasApiKey": bool(key and len(key) > 5),
+        "hasOpenAiKey": bool(oai_key and len(oai_key) > 5),
         "timestamp": datetime.utcnow().isoformat() + "Z",
         "model": "gemini-3.8-flash",
         "app": "Daksh Intelligence",
         "owner": "Daksh Bugalia",
+    }
+
+@app.get("/api/models")
+def list_models():
+    gemini_client._refresh_api_key()
+    return {
+        "geminiConfigured": bool(gemini_client.api_key),
+        "openaiConfigured": bool(gemini_client.openai_key),
+        "models": [
+            {"id": "auto", "label": "Auto (Best AI)", "provider": "auto"},
+            {"id": "nano-banana-3", "label": "Nano Banana 3 (Image Gen)", "provider": "image"},
+            {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
+            {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "provider": "gemini"},
+            {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash", "provider": "gemini"},
+            {"id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro", "provider": "gemini"},
+            {"id": "gpt-4o", "label": "ChatGPT GPT-4o", "provider": "openai"},
+            {"id": "gpt-4o-mini", "label": "ChatGPT GPT-4o Mini", "provider": "openai"},
+            {"id": "gpt-4.1", "label": "ChatGPT GPT-4.1", "provider": "openai"},
+            {"id": "gpt-4.1-mini", "label": "ChatGPT GPT-4.1 Mini", "provider": "openai"},
+            {"id": "o3-mini", "label": "ChatGPT o3-mini", "provider": "openai"},
+        ],
     }
 
 @app.post("/api/knowledge/fetch-url")
@@ -294,6 +318,7 @@ def api_chat(req: ChatRequest):
                 file_attachment=req.fileAttachment,
                 knowledge_context=req.knowledgeContext,
                 task_context=req.taskContext,
+                preferred_model=req.model,
             )
             for chunk in stream:
                 if chunk:
