@@ -141,76 +141,185 @@ class GeminiClient:
 
         return effective
 
+    def _format_image_card_html(
+        self,
+        clean_prompt: str,
+        img_src: str,
+        engine_label: str = "AI Image Studio",
+        is_edit: bool = False,
+    ) -> str:
+        title = f"🎨 {engine_label} edited image:" if is_edit else f"🎨 {engine_label}:"
+        safe_prompt = clean_prompt.replace('"', '&quot;').replace('<', '&lt;')
+        return f"""
+<div class="my-2 space-y-2.5 max-w-lg">
+  <p class="text-xs text-slate-200">{title} <strong>"{safe_prompt}"</strong></p>
+  <div class="relative rounded-2xl overflow-hidden border border-amber-400/40 bg-[#060a14] shadow-2xl">
+    <img src="{img_src}" alt="{safe_prompt}" class="w-full h-auto object-cover rounded-2xl" />
+  </div>
+  <div class="flex items-center gap-2 pt-1">
+    <a href="{img_src}" download="daksh_ai_image.png" target="_blank" rel="noopener noreferrer" class="flex-1 py-2 px-3 bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md">
+      <span>⬇ Download Image</span>
+    </a>
+  </div>
+</div>
+"""
+
     def _generate_nano_banana_image(
         self,
         prompt_text: str,
         api_key: str,
         file_attachment: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
-        """Generates or edits an image using Nano Banana 3 (Gemini native image models)."""
-        if not api_key:
-            return None
-        parts: List[Dict[str, Any]] = []
-        is_edit = False
-        if file_attachment and (file_attachment.get("mimeType") or "").startswith("image/") and file_attachment.get("data"):
-            is_edit = True
-            parts.append({
-                "inlineData": {
-                    "mimeType": file_attachment["mimeType"],
-                    "data": file_attachment["data"],
-                }
-            })
+        """Generates or edits an image using Nano Banana 3, OpenAI DALL-E/GPT-Image, Hugging Face FLUX, or free Stable Horde."""
         clean_prompt = (prompt_text or "").strip() or "Creative high-detail digital artwork"
-        parts.append({"text": clean_prompt})
+        is_edit = bool(file_attachment and (file_attachment.get("mimeType") or "").startswith("image/") and file_attachment.get("data"))
 
-        for img_model in NANO_BANANA_MODELS:
+        # Tier 1: Gemini Nano Banana 3 (works if GEMINI_API_KEY has image billing/quota)
+        if api_key:
+            parts: List[Dict[str, Any]] = []
+            if is_edit and file_attachment:
+                parts.append({
+                    "inlineData": {
+                        "mimeType": file_attachment["mimeType"],
+                        "data": file_attachment["data"],
+                    }
+                })
+            parts.append({"text": clean_prompt})
+
+            for img_model in NANO_BANANA_MODELS:
+                try:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent?key={api_key}"
+                    payload = {
+                        "contents": [{"role": "user", "parts": parts}],
+                        "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                    }
+                    req = urllib.request.Request(
+                        url,
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    cands = data.get("candidates") or []
+                    if not cands:
+                        continue
+                    resp_parts = cands[0].get("content", {}).get("parts") or []
+                    for p in resp_parts:
+                        if isinstance(p, dict) and p.get("inlineData", {}).get("data"):
+                            img_b64 = p["inlineData"]["data"]
+                            img_mime = p["inlineData"].get("mimeType") or "image/png"
+                            return self._format_image_card_html(
+                                clean_prompt, f"data:{img_mime};base64,{img_b64}", "Nano Banana 3", is_edit
+                            )
+                except Exception:
+                    continue
+
+        # Tier 2: OpenAI Image Generation (dall-e-3 / gpt-image-1) using OPENAI_API_KEY or GEMINI_API_KEY_2
+        if self.openai_key and not is_edit:
+            for oai_img_model in ("gpt-image-1", "dall-e-3"):
+                try:
+                    oai_payload: Dict[str, Any] = {
+                        "model": oai_img_model,
+                        "prompt": clean_prompt,
+                        "size": "1024x1024",
+                    }
+                    if oai_img_model == "dall-e-3":
+                        oai_payload["response_format"] = "b64_json"
+                    req = urllib.request.Request(
+                        "https://api.openai.com/v1/images/generations",
+                        data=json.dumps(oai_payload).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {self.openai_key}",
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        odata = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    item = (odata.get("data") or [{}])[0]
+                    if item.get("b64_json"):
+                        return self._format_image_card_html(
+                            clean_prompt, f"data:image/png;base64,{item['b64_json']}", f"OpenAI {oai_img_model}", False
+                        )
+                    if item.get("url"):
+                        return self._format_image_card_html(
+                            clean_prompt, item["url"], f"OpenAI {oai_img_model}", False
+                        )
+                except Exception:
+                    continue
+
+        # Tier 3: Hugging Face Free Tier (FLUX.1-schnell via HF_TOKEN or HUGGINGFACE_API_KEY)
+        hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip().strip('"').strip("'")
+        if hf_token and not is_edit:
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent?key={api_key}"
-                payload = {
-                    "contents": [{"role": "user", "parts": parts}],
-                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
-                }
                 req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
+                    "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+                    data=json.dumps({"inputs": clean_prompt}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {hf_token}",
+                    },
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=45) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                cands = data.get("candidates") or []
-                if not cands:
-                    continue
-                resp_parts = cands[0].get("content", {}).get("parts") or []
-                text_notes = []
-                img_b64 = None
-                img_mime = "image/png"
-                for p in resp_parts:
-                    if isinstance(p, dict) and p.get("inlineData", {}).get("data"):
-                        img_b64 = p["inlineData"]["data"]
-                        img_mime = p["inlineData"].get("mimeType") or "image/png"
-                    elif isinstance(p, dict) and p.get("text"):
-                        text_notes.append(p["text"])
-                if img_b64:
-                    data_uri = f"data:{img_mime};base64,{img_b64}"
-                    title = "🍌 Nano Banana 3 edited image:" if is_edit else "🍌 Nano Banana 3 generated image:"
-                    note_html = f'<p class="text-xs text-slate-300">{text_notes[0]}</p>' if text_notes else ""
-                    return f"""
-<div class="my-2 space-y-2.5 max-w-lg">
-  <p class="text-xs text-slate-200">{title} <strong>"{clean_prompt.replace('"', '&quot;').replace('<', '&lt;')}"</strong></p>
-  {note_html}
-  <div class="relative rounded-2xl overflow-hidden border border-amber-400/40 bg-[#060a14] shadow-2xl">
-    <img src="{data_uri}" alt="Nano Banana 3 output" class="w-full h-auto object-cover rounded-2xl" />
-  </div>
-  <div class="flex items-center gap-2 pt-1">
-    <a href="{data_uri}" download="nano_banana_3.png" class="flex-1 py-2 px-3 bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md">
-      <span>⬇ Download Image (PNG)</span>
-    </a>
-  </div>
-</div>
-"""
+                    img_bytes = resp.read()
+                    if img_bytes and len(img_bytes) > 500:
+                        b64 = base64.b64encode(img_bytes).decode("utf-8")
+                        return self._format_image_card_html(
+                            clean_prompt, f"data:image/png;base64,{b64}", "FLUX.1 Schnell", False
+                        )
             except Exception:
-                continue
+                pass
+
+        # Tier 4: Free Zero-Key Community Generator (Stable Horde)
+        if not is_edit:
+            try:
+                import time
+                sh_payload = {
+                    "prompt": f"{clean_prompt}, masterpiece, highly detailed, 8k",
+                    "params": {"width": 512, "height": 512, "steps": 20, "n": 1},
+                    "nsfw": False,
+                    "r2": True,
+                }
+                req = urllib.request.Request(
+                    "https://stablehorde.net/api/v2/generate/async",
+                    data=json.dumps(sh_payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "apikey": "0000000000",
+                        "Client-Agent": "DakshIntelligence:1.0:daksh",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    job = json.loads(resp.read().decode("utf-8", errors="replace"))
+                job_id = job.get("id")
+                if job_id:
+                    for _ in range(12):
+                        time.sleep(2)
+                        chk = urllib.request.Request(
+                            f"https://stablehorde.net/api/v2/generate/check/{job_id}",
+                            headers={"Client-Agent": "DakshIntelligence:1.0:daksh"},
+                        )
+                        with urllib.request.urlopen(chk, timeout=10) as cr:
+                            status = json.loads(cr.read().decode("utf-8", errors="replace"))
+                        if status.get("done"):
+                            res_req = urllib.request.Request(
+                                f"https://stablehorde.net/api/v2/generate/status/{job_id}",
+                                headers={"Client-Agent": "DakshIntelligence:1.0:daksh"},
+                            )
+                            with urllib.request.urlopen(res_req, timeout=15) as rr:
+                                final = json.loads(rr.read().decode("utf-8", errors="replace"))
+                            gens = final.get("generations") or []
+                            if gens and gens[0].get("img"):
+                                img_val = gens[0]["img"]
+                                img_src = img_val if img_val.startswith("http") else f"data:image/webp;base64,{img_val}"
+                                return self._format_image_card_html(clean_prompt, img_src, "Free AI Image Studio", False)
+                            break
+            except Exception:
+                pass
+
         return None
 
     def _stream_openai(
