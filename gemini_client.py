@@ -176,7 +176,60 @@ class GeminiClient:
         hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_API_KEY") or "").strip().strip('"').strip("'")
         errors: List[str] = []
 
-        # Tier 1 (Fastest Free Studio): Hugging Face FLUX.1-schnell (fal-ai router) & SD3 Medium (hf-inference)
+        # Tier 1 (100% Free, No Card Needed): FLUX.1 Schnell via Hugging Face ZeroGPU Gradio Space
+        if not is_edit:
+            try:
+                space_headers = {"Content-Type": "application/json"}
+                if hf_token:
+                    space_headers["Authorization"] = f"Bearer {hf_token}"
+                call_req = urllib.request.Request(
+                    "https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer",
+                    data=json.dumps({"data": [clean_prompt, 0, True, 768, 768, 4]}).encode("utf-8"),
+                    headers=space_headers,
+                    method="POST",
+                )
+                with urllib.request.urlopen(call_req, timeout=15) as cr:
+                    ev_id = json.loads(cr.read().decode("utf-8", errors="replace")).get("event_id")
+                if ev_id:
+                    sse_headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
+                    sse_req = urllib.request.Request(
+                        f"https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer/{ev_id}",
+                        headers=sse_headers,
+                    )
+                    last_event = ""
+                    img_url = None
+                    with urllib.request.urlopen(sse_req, timeout=45) as resp:
+                        for raw_line in resp:
+                            line = raw_line.decode("utf-8", errors="replace").strip()
+                            if line.startswith("event:"):
+                                last_event = line[6:].strip()
+                            elif line.startswith("data:") and last_event == "complete":
+                                payload_list = json.loads(line[5:].strip())
+                                if isinstance(payload_list, list) and payload_list and isinstance(payload_list[0], dict):
+                                    img_url = payload_list[0].get("url")
+                                break
+                            elif line.startswith("event:") and "error" in line:
+                                break
+                    if img_url:
+                        try:
+                            img_req = urllib.request.Request(img_url, headers=sse_headers)
+                            with urllib.request.urlopen(img_req, timeout=15) as ir:
+                                img_bytes = ir.read()
+                                ctype = ir.headers.get("Content-Type", "image/webp").split(";")[0].strip()
+                                if img_bytes and len(img_bytes) > 500:
+                                    b64 = base64.b64encode(img_bytes).decode("utf-8")
+                                    return self._format_image_card_html(
+                                        clean_prompt, f"data:{ctype};base64,{b64}", "FLUX.1 Schnell", False
+                                    )
+                        except Exception:
+                            return self._format_image_card_html(clean_prompt, img_url, "FLUX.1 Schnell", False)
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="replace")[:160]
+                errors.append(f"FLUX Space HTTP {e.code}: {err_txt}")
+            except Exception as e:
+                errors.append(f"FLUX Space: {e}")
+
+        # Tier 1B: Hugging Face Inference Providers (if user has HF billing/credits)
         if hf_token and not is_edit:
             # 1A. FLUX.1 Schnell via Hugging Face fal-ai provider
             try:
